@@ -1,0 +1,15 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+  - 'e2e'
+
+allowBuilds:
+  '@parcel/watcher': true
+  esbuild: true
+  workerd: true
+
+minimumReleaseAgeExclude:
+  - solid-js
+  - '@solidjs/*'
+  - '@ark-ui/solid'
+  - filesystem-routing

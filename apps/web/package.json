@@ -1,0 +1,41 @@
+{
+  "name": "@duagop/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare": "panda codegen",
+    "dev": "panda codegen && vite dev",
+    "build": "panda codegen && vite build",
+    "preview": "vite preview",
+    "typecheck": "panda codegen && tsc --noEmit",
+    "test:ui": "panda codegen && vitest run --config vitest.config.ts"
+  },
+  "dependencies": {
+    "@ark-ui/solid": "6.0.0-next.0",
+    "@duagop/core": "workspace:*",
+    "@duagop/shared": "workspace:*",
+    "@solidjs/meta": "2.0.0",
+    "@solidjs/router": "2.0.1",
+    "@solidjs/web": "2.0.5",
+    "lucide": "1.88.0",
+    "solid-js": "2.0.5"
+  },
+  "devDependencies": {
+    "@pandacss/dev": "2.6.0",
+    "@pandacss/preset-base": "2.6.0",
+    "@park-ui/panda-preset": "0.43.1",
+    "@solidjs/diagnostics": "2.0.0",
+    "@solidjs/start-devtools": "1.0.1",
+    "@solidjs/testing-library": "1.0.0-rc.2",
+    "@solidjs/vite-plugin": "3.0.1",
+    "@testing-library/jest-dom": "7.0.1",
+    "@vitest/browser-playwright": "5.1.2",
+    "filesystem-routing": "0.5.0",
+    "playwright": "1.65.2",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "vite-plugin-pwa": "1.2.0",
+    "vitest": "5.1.2"
+  }
+}

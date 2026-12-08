@@ -1,0 +1,14 @@
+{
+  "singleQuote": true,
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/styled-system/**",
+    "**/.wrangler/**",
+    "**/file-routes.d.ts",
+    "**/migrations/**",
+    "docs/**",
+    "AGENTS.md",
+    "README.md",
+    "pnpm-lock.yaml"
+  ]
+}

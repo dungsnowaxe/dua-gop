@@ -1,0 +1,32 @@
+{
+  "name": "duagop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @duagop/api --filter @duagop/web dev",
+    "lint": "oxlint --type-aware && oxfmt --check .",
+    "format": "oxfmt .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @duagop/core --filter @duagop/api test",
+    "test:ui": "pnpm --filter @duagop/web test:ui",
+    "test:e2e": "pnpm --filter @duagop/e2e test:e2e",
+    "check:schema": "node scripts/check-schema.mjs",
+    "build:app": "pnpm --filter @duagop/web build",
+    "check:pwa": "node scripts/check-pwa.mjs",
+    "build": "pnpm lint && pnpm typecheck && pnpm test && pnpm check:schema && pnpm build:app && pnpm check:pwa",
+    "deploy:ci": "node scripts/deploy-ci.mjs"
+  },
+  "devDependencies": {
+    "eslint-plugin-solid": "0.20.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "oxlint-tsgolint": "0.17.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "packageManager": "pnpm@11.20.0"
+}

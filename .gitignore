@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+.output/
+.wrangler/
+.vinxi/
+
+# Generated files
+apps/web/styled-system/
+playwright-report/
+test-results/
+
+# Environment & secrets
+.env
+.env*.local
+.dev.vars
+apps/api/.dev.vars
+
+# IDEs & OS
+.idea/
+.DS_Store
+Thumbs.db

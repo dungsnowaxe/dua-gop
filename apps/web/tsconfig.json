@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "preserve",
+    "jsxImportSource": "@solidjs/web",
+    "types": ["vite/client"]
+  },
+  "include": [
+    "src",
+    "styled-system",
+    "file-routes.d.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "vitest-setup.ts",
+    "panda.config.ts"
+  ]
+}

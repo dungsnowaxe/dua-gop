@@ -1,0 +1,22 @@
+import { HealthResponseSchema } from '@duagop/shared';
+import { Hono } from 'hono';
+import type { Env } from './env.ts';
+
+export const app = new Hono<{ Bindings: Env }>();
+
+app.get('/api/health', async (c) => {
+  await c.env.DB.prepare('SELECT 1').first();
+  const payload = HealthResponseSchema.parse({
+    ok: true,
+    service: 'duagop',
+    db: 'ok',
+  });
+  return c.json(payload);
+});
+
+// Reserved bank-feed webhook seam (post-v1, §8).
+app.post('/hooks/bank/:provider/:integrationId', (c) => {
+  return c.json({ error: 'bank_feed_not_enabled' }, 501);
+});
+
+export type AppType = typeof app;
