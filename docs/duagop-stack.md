@@ -135,7 +135,7 @@ There is **no** `deploy` script. `scripts/deploy-ci.mjs`:
 
 Do not run `wrangler d1 migrations apply --remote` or `wrangler deploy` from a laptop. The Workers Builds API token needs Workers edit **and** D1 edit.
 
-Use Node 26 via `.node-version` and the exact pnpm version in `packageManager` (currently `11.20.0`). GitHub Actions installs Node before pnpm; it does not depend on bundled Corepack. Set the Workers Builds root directory to the repository root so the [build image](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/) can detect both pins, and verify the actual versions in the first build log.
+Use Node 26 via `.node-version` and the exact pnpm version in `packageManager`. GitHub Actions installs Node before pnpm; it does not depend on bundled Corepack. Set the Workers Builds root directory to the repository root so the [build image](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/) can detect both pins, and verify the actual versions in the first build log.
 
 ---
 
