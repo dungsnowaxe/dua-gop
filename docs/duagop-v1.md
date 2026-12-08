@@ -2,12 +2,12 @@
 
 **Product name:** **Dưa Góp** in Vietnamese, **Duagop** in English and in the URL. One brand, two spellings.  
 **Repo / slug:** `duagop`  
-**Domain:** **duagop.app** as the public app (buy if still free). Until then: `duagop.lavenxsnow.com`. Also grab `duagop.com` and `duagop.vn` if cheap.  
+**Domain:** `duagop.lavenxsnow.com` for v1. `duagop.app` and other brand domains are not required for launch.
 **Date:** 2026-12-07 (Asia/Saigon)  
 **Audience:** Snow is the first owner, in Vietnam. VND-first, dates in Asia/Saigon. Built as a multi-tenant product from day one; v1 stays invite-only. Members do not log in in v1.  
 **Source memo:** `/workspace/research/shared-subscription-tracker.md`  
 **Supersedes:** drafts named “Sổ Góp” and “Gói Chung”. Name chosen by Snow 2026-12-07: a pun on dưa góp (the pickled veggie side dish) and góp tiền.  
-**Status:** Decisions locked. Pixie designs first (mockups shown to Snow); then Steve (backend/data/auth) and Justin (frontend) build against this doc. Do not reopen product choices.
+**Status:** This document governs v1 product behavior. [Stack spec](duagop-stack.md) and [ADR 0001](adr/0001-monorepo-workspace-layout.md) govern implementation. Open product behavior is tracked in §14.
 
 The app exists because nothing on the market is a subscription list, a per-member paid-through ledger, and VietQR in one place. [Calends](https://docs.calends.date/en/people/carpool/) is the reference for the shared-plan model (host/joined, seats, exempt, join/leave, paid-through from consecutive settled periods). We are not forking Calends. We add VietQR, “paid N months” as a first-class action, monthly collection of a yearly plan, and a copyable bill plus a read-only link.
 
@@ -46,7 +46,7 @@ v1 ships with only Snow’s account (signups off). The data model, auth, and ent
 Two plan roles (from Calends, kept):
 
 - **I host:** the owner pays the provider the full price and collects shares from members. Their own seat is included in the headcount but is not a receivable — it is already settled because they paid the vendor.
-- **I joined:** someone else hosts; the owner records only their share and who they pay. This feeds “what I owe,” not “what I’m owed.”
+- **I joined:** someone else hosts; the owner records only their share and who they pay. This feeds “what I owe,” not “what I’m owed.” Track the scheduled amount, due dates and who receives it; v1 does not record outbound payment or settlement history for joined plans.
 
 A plan with no collecting members is a normal personal subscription. Same object, no special type.
 
@@ -90,10 +90,10 @@ The owner is also a Person, so they can sit on plans they host.
 | Payer | Owner (default when hosting/personal) or a Person (the host, when joined). |
 | Status | `active`, `paused`, `cancelled`. Paused or cancelled plans stop generating new member dues from the pause/cancel date. Past dues remain. |
 | Collection cadence | `match billing` or `monthly`. Default: `monthly` when the billing cycle is yearly, otherwise `match billing`. This is how often members pay the owner, which may be more often than the owner pays the provider. |
-| Collection day | Day of month members are due (1–28, or `end of month`). Defaults to the day-of-month of the next renewal. Short months clamp (31 Jan → 28 Feb → 31 Mar), same idea as Calends. |
+| Collection day | Day of month members are due (1–31, or `end of month`). Defaults to the day-of-month of the next renewal. Provider renewal and collection have independent anchors. Each schedule clamps short months without changing its original anchor (31 Jan → 28 Feb → 31 Mar). |
 | Notes | Free text. |
 
-**Price history:** each price has an `effective from` date. A billing period uses the price in effect on that period’s start date. Changing the price does not rewrite recorded payments. A period that spans a price change is **not** split.
+**Price history:** each price has an `effective from` date. A billing period uses the price in effect on that period’s start date. Changing the price does not rewrite recorded payments. A period that spans a price change is **not** split. Price effective dates are compared to provider-cycle starts; split effective dates are compared to collection-period starts. Earlier periods retain their earlier rules, even if unpaid. Fully settled fees are locked.
 
 ### Share (membership)
 
@@ -106,15 +106,15 @@ A Person on a Subscription, with a seat, always under the same `account_id`.
 | Joined / left | Join defaults to today. After the leave date they take no seat and owe no new periods. History stays. |
 | Paid-through | Derived, not typed in. See below. |
 
-**Equal split, when hosting:** divide the plan price for that provider period among all non-exempt seats *including* the host. The host’s share is auto-settled. What the owner is owed is everyone else’s share.
+**Split when hosting:** deduct fixed contributions first, then divide the remainder among equal seats, including the host. Exempt seats are excluded. The host covers their share plus any rounding remainder; the host’s portion is not a receivable.
 
-If collection is monthly on a yearly plan: first take each member’s share of the *yearly* price, then divide that share into 12 monthly dues. Any remainder lands on the last month of the year, not on every month.
+If collection is monthly on an N-month provider cycle (including N=12 for yearly), fixed shares are per collection period; multiply each fixed share by N for the provider-cycle split. Divide each equal member’s resulting provider-cycle share into N monthly dues. Put their division remainder in the last collection period of that provider cycle. A collection period belongs to the provider cycle containing its start date. Example: for the provider cycle starting 31/01 and a collection day of 15, the first monthly period at that cycle’s price starts 15/02 and the last starts 15/01 of the next year.
 
-**VND rounding:** never show fractional đồng. For an equal split, each paying non-host seat gets `floor(price / seat_count)`. The leftover đồng are absorbed by the host (their effective cost is their seat + the remainder). Custom shares are entered as whole đồng (or cents, if USD) and must add up with the host’s implicit remainder to the period price; otherwise the save is blocked and the difference is shown.
+**VND rounding:** never show fractional đồng. Each equal non-host seat gets `floor((price - fixed_total) / equal_seat_count)`. The leftover đồng are absorbed by the host. Custom shares are whole đồng (or cents, if USD). Block a split if fixed contributions exceed the available price and show the difference. Example for one aligned billing and collection period: on a 250.000đ plan, a fixed contribution of 50.000đ leaves 200.000đ for two equal contributors and the host: 66.666đ, 66.666đ, and 66.668đ respectively.
 
 **USD rounding:** same rule, in cents.
 
-**Join mid-period:** no proration in v1 (proration makes messy đồng amounts). The first period owed is the first collection period whose start date is on or after the join date. If they should pay the current period, the owner sets the join date to that period’s start. Leave: they do not owe periods that start after the leave date. If they have already prepaid past the leave date, the membership shows unused coverage and the owner can record a refund (suggested amount = remaining prepaid periods × the share used when they were paid; not posted until confirmed).
+**Join mid-period:** no proration in v1 (proration makes messy đồng amounts). The first period owed is the first collection period whose start date is on or after the join date. If they should pay the current period, the owner sets the join date to that period’s start. Leave: they do not owe periods that start after the leave date. Show unused prepaid coverage. Suggest a refund based on actual funds allocated to those periods plus unused credit, not the fee multiplied by the number of unused periods. Flag unused opening-position coverage separately; it has no recorded receipt amount to refund automatically. Record a refund only when the owner confirms the money was returned.
 
 Equal shares are recomputed for periods that start after a join, leave, or exempt change. Already-settled periods are not recomputed.
 
@@ -126,23 +126,23 @@ A receipt against one membership, scoped to the account.
 | --- | --- |
 | Amount | Actual money received. |
 | Currency | Same as the plan, except a USD plan may be settled in VND at the rate the owner confirms when recording. |
-| Periods covered | Whole collection periods, counted as “N months” in the UI when the cadence is monthly. |
+| Allocation | Amount applied to each selected collection period, which may partially or fully settle it. The UI counts selected periods as “N months” when the cadence is monthly. |
 | Paid date | Defaults to today. |
 | Method | VietQR, bank transfer, cash, other. |
 | Memo code | The VietQR `addInfo` used, if any. |
 | Note | Optional. |
 
-Payments can be edited or deleted by the owner. Deleting recomputes paid-through.
+Owners can correct payments by voiding and, if needed, entering a replacement. Preserve the voided entry. Voiding reopens affected balances, including later allocations sourced from that receipt’s credit, but does not move independent receipts to different periods. Preview the affected periods before confirming. Recompute paid-through.
 
 **Paid-through and next due** (Calends rule, kept simple):
 
 - Periods for a member are consecutive collection periods from their first owed period onward.
-- A payment always settles the *earliest unsettled* periods first (arrears, then the current period, then future prepaid periods). v1 does not allow skipping a gap. Paying 3 months while 1 month overdue covers the overdue month plus 2 more, not 3 months starting today.
+- Allocate the actual receipt to the *earliest unsettled* periods first (arrears, then the current period, then selected future periods). A period is not settled until its balance is covered or waived. Example: 80.000đ allocated to two 52.000đ periods settles the first and leaves 24.000đ due on the second. Excess beyond the selected periods stays as credit on that membership. Apply credit automatically to the oldest outstanding periods once due (not to future periods), without counting it as new money received. Owners cannot skip open periods when recording a new receipt. An older void can reopen a gap without undoing independently paid later periods.
 - **Paid-through** = the end date of the last consecutive settled period from the start of their ledger. It is “how long they have paid.”
 - **Next due** = the start date of the first unsettled period.
 - **This cycle is paid** when paid-through covers today, or when the first unsettled period starts after today.
 - **Overdue** when the first unsettled period started *before* today. Due today is not overdue. Overdue days = today minus that start date.
-- Prepaid months that cross a scheduled price change: “paid N months” amounts to the *sum of each of the next N unsettled periods’ fees*, which may not equal N × the current share. Show that breakdown before confirm. Already-paid periods are never topped up or refunded when the price later changes; the owner can add a manual adjustment payment if they want to.
+- Prepaid months that cross a scheduled price change: the suggested payment for N periods is the *sum of their outstanding balances*, which may not equal N × the current share. Show that breakdown before confirm. Already-paid periods are never topped up or refunded when the price later changes; the owner can add a manual adjustment payment if they want to.
 
 ### Share link
 
@@ -159,9 +159,9 @@ Unlisted token, `account_id`, type (`plan` | `person`), target id, revoked_at. T
 - **Google sign-in**
 - **Email magic link** (send via Resend’s free tier, or an equivalent cheap provider)
 
-**Passkeys** use Better Auth’s passkey plugin on the same install. Enable in M0 if it fits the milestone; otherwise turn on right after, with no rewrite.
+**Passkeys** use Better Auth’s passkey plugin on the same install. Enable after M0, not in M0.
 
-**Invite-only:** if `public_signup` is off, Google / magic-link succeeds only when the email is already a user or is on the invite list. Invites are a simple table (email, created_by, redeemed_at). Snow is seeded. There is no “request access” flow in v1.
+**Invite-only:** if `public_signup` is off, Google / magic-link succeeds only when the email is already a user or is on the invite list. Invites are a simple table (email, created_by, redeemed_at). Snow is seeded. There is no “request access” flow in v1. A magic-link request gets the same response whether or not the email is eligible: “Nếu email này có quyền truy cập, bạn sẽ nhận được liên kết đăng nhập.” Google may report access denied after authentication.
 
 Share routes (`/s/:token`) stay public and must never accept a session cookie as a way to jump into the owner workspace.
 
@@ -177,10 +177,11 @@ A signed-out landing is minimal in v1 (product name, one-line tagline, Google + 
 
 ### 5.1 Home (dashboard)
 
-Three numbers, then lists:
+Monthly totals and the overdue list:
 
 - **I pay this month** — provider charges falling in the current calendar month (hosted and personal renewals, plus any “I joined” dues due this month), by currency.
-- **I’m owed this month** — member dues whose period starts this month, plus any arrears still open, minus what has already been collected for those, by currency.
+- **I’m owed this month** — outstanding balances on collection periods starting this calendar month, plus older arrears, by currency. Do not include future months.
+- **Collected this month** — actual money received by paid date, including prepayments and excess receipts, by currency received. Do not count opening positions or later credit applications as receipts. Show refunds separately. This cash figure does not add to the outstanding figure to produce a monthly total.
 - **Overdue** — members past their next due, with name, plan, amount, days overdue. Tapping one opens Add payment. This list must be impossible to miss.
 
 Also: a short upcoming-30-days strip, and every plan as a row (name, next renewal, “2/4 collected” or “personal”). Primary actions: add a plan, record a payment.
@@ -201,7 +202,7 @@ Reachable from the overdue list, a plan, or a person, in **one or two taps** for
 
 1. Member and plan are already known from the screen they came from (if not, pick them).
 2. Chips: **1 / 2 / 3 / 6 / 12 months**, plus custom N. Default is the number of unpaid periods through the current one (so one tap often clears arrears plus this month).
-3. Amount is computed and shown with a per-period breakdown. The owner can edit the amount if what landed in the bank differs.
+3. Amount is computed and shown with a per-period breakdown. The owner records the actual amount received. If it falls short, the unpaid balance remains due; an underpayment does not settle the period. See §14 for remaining allocation rules.
 4. Date defaults to today; method defaults to VietQR when a bank account is saved.
 5. If VietQR applies (VND, or USD after they confirm a VND conversion), show the QR, the amount, and the memo, plus a copy button.
 6. Confirm **Đã nhận**. Paid-through and next due update immediately.
@@ -226,7 +227,7 @@ Unlisted URLs with a long random token (`/s/:token`). Not guessable, not indexed
 - **Plan link** — plan name, price, cycle, and each member’s first name + status + paid-through + amount due. Meant for a group chat. Do **not** show the owner’s bank account number here.
 - **Person link** — their name, each plan they owe on, paid-through, next due, amount, payment history (theirs only), and a VietQR for the VND total currently due (one memo covering that total), plus account name and number as a type-in fallback. Meant for a 1:1 chat.
 
-Both pages also offer the same text summary in a copy box.
+The person link reflects current debt. Each transfer memo identifies the exact quoted amount and collection periods; when either changes, issue a new memo rather than reassigning the older one. Both pages offer a copyable text summary of the same view.
 
 **Copyable text** (Pixie will finalise the wording) should be enough to forward in Messenger or Telegram, for example:
 
@@ -235,7 +236,7 @@ Netflix — kỳ 15/12/2026
 An: đã trả đến 14/03/2027
 Bình: còn 52.000đ, hạn 15/12/2026
 Chi: quá hạn 16 ngày, 52.000đ
-Chuyển khoản: [memo] — hoặc mở link: https://duagop.app/s/…
+Chuyển khoản: [memo] — hoặc mở link: https://duagop.lavenxsnow.com/s/…
 ```
 
 ---
@@ -244,7 +245,7 @@ Chuyển khoản: [memo] — hoặc mở link: https://duagop.app/s/…
 
 Nice-to-have in the original request, in scope for v1 because it makes “mark paid” faster. Included on **Free**.
 
-- Use the public image `https://img.vietqr.io/image/<BANK>-<ACCOUNT>-compact2.png?amount=<VND>&addInfo=<MEMO>&accountName=<NAME>` (NAPAS EMVCo payload). No bank API, no VietQR business account, no webhook.
+- Generate the NAPAS EMVCo payload in-app and render the QR locally. `img.vietqr.io` is an opt-in deployment fallback only (see [stack spec §6](duagop-stack.md#6-vietqr)). No bank API, no VietQR business account, no webhook.
 - Amount is integer VND. Account name is URL-encoded.
 - **Memo** is required, unique per open due (reused until that due is marked paid, so the owner can recognise the transfer), ASCII, **max 25 characters**. Pattern (Snow, 2026-12-07): `<Ten> <Goi> <so thang>`, e.g. `CHI NETFLIX 6` — no diacritics, uppercase, person short name + plan short name + months paid; truncate plan name to fit 25 chars; if two open dues would collide, append a 2-char code. Show it large next to the QR, and store it on the payment.
 - Payment still happens in the banking app. The owner marks paid after they see the money. There is no automatic match in v1.
@@ -294,7 +295,7 @@ This app holds other people’s names, optional contact notes, and payment histo
 - **Minimum PII.** A member is a display name and an optional note (phone, Telegram, email). No ID numbers, no member bank accounts, no contacts upload. Owner bank details exist only to generate VietQR, are visible only inside that account, and appear on a **person** share link as a payment fallback, not on the group plan link.
 - **Share links** are unlisted secrets. They never show contact notes or phone numbers. The owner can revoke them in one tap.
 - **Export** is always available to the owner (JSON + CSV), on Free, for this account only.
-- **Delete account** (Settings, double confirm) immediately revokes all share links, signs out all sessions, and deletes the account’s subscriptions, people, payments, bank details, and invites. v1 does not keep a recovery window. When co-owners exist later, deletion must transfer or require a transfer first — not designed now.
+- **Delete account** (Settings, double confirm) immediately revokes all share links, signs out all sessions, and deletes the account’s subscriptions, people, payments, bank details, and invites. There is no user-facing recovery window. Disclose that D1 backups expire within 7 days. When co-owners exist later, deletion must transfer or require a transfer first — not designed now.
 - **No ads, no analytics pixels, no selling data.** Server logs must not record full bank account numbers or share tokens in plain text.
 - A short privacy note on the sign-in page and share pages is enough for v1 (Pixie + Steve). A fuller policy before public signup.
 
@@ -306,10 +307,10 @@ Fits the same setup as [Bé Chơi](https://kids.lavenxsnow.com/). Steve may chan
 
 | Rule | Decision |
 | --- | --- |
-| Form factor | PWA, installable, `display: standalone`, mobile-first, usable on desktop. |
+| Form factor | One responsive PWA, installable, `display: standalone`, usable on phone and desktop. No native app in v1. |
 | Online | Online-first: data lives on the server. A stale cached dashboard when offline is nice-to-have, not required. |
-| Stack | **Cloudflare Workers** + **D1** + **Hono** API + **Better Auth**. Frontend **Vite + TypeScript + React**. `vite-plugin-pwa`. |
-| Hosting | **duagop.app** when registered; until then **duagop.lavenxsnow.com**. Workers Builds deploys on merge to `main`. Repo **`duagop`**, private, under Dũng’s GitHub. |
+| Stack | **Cloudflare Workers** + **D1** + **Hono** API + **Better Auth**. Frontend **Vite + TypeScript + Solid 2 + Panda CSS + Park UI recipes**. `vite-plugin-pwa`. |
+| Hosting | **duagop.lavenxsnow.com** for v1. Workers Builds deploys on merge to `main`. Repo **`duagop`**, private, under Dũng’s GitHub. |
 | Auth | Better Auth, §4. Not Cloudflare Access. |
 | Locale | UI in Northern Vietnamese. Pixie owns the copy table. Asia/Saigon dates by default. VND formatting with `.` thousands (e.g. `52.000đ`). |
 | Cost | Stay near the Cloudflare + Resend free tiers until Pro actually sells. No third-party paid auth or analytics. |
@@ -331,7 +332,7 @@ Fits the same setup as [Bé Chơi](https://kids.lavenxsnow.com/). Steve may chan
 
 ## 11. Milestones
 
-Pixie’s mockups (sign-in, Home, plan detail, person, add payment, settings, both share views — phone and desktop) are shown to Snow and approved **before** Justin builds UI. Steve can start the repo, D1 schema, and Better Auth in parallel after the spec, but screens wait for that design sign-off.
+Snow approved the [mobile](mobile-draft-design.png) and [desktop](desktop-draft-design.png) drafts as the design direction, not pixel-perfect build comps. The phone layout uses bottom navigation and sheets; the desktop layout uses side navigation and dialogs. Review flows missing from the drafts (e.g. add/edit plan) separately before building those screens.
 
 | ID | Deliverable | Owner emphasis | Exit criteria |
 | --- | --- | --- | --- |
@@ -363,8 +364,10 @@ Pixie’s mockups (sign-in, Home, plan detail, person, add payment, settings, bo
 - [ ] Personal and shared plans both live in one list, with name, price, cycle, renewal, method, and payer.
 - [ ] On a hosted 5-seat plan, each non-host member shows: paid this cycle or not, paid-through date, next due, history. Overdue members are flagged on Home and on the plan.
 - [ ] “Paid N months” from an overdue state fills arrears first, then prepaid time; paid-through and next due match §3.
+- [ ] Partial receipts leave a balance; excess credit stays on the same membership. Voiding one receipt reverses allocations from that receipt only. Opening positions and credit applications do not count as new receipts.
+- [ ] Card-debit-based plans collect against actual VND debits, not estimates.
 - [ ] Price change, join, leave, yearly-collected-monthly, and VND rounding follow §3. Splits add up; leftover đồng go to the host.
-- [ ] VietQR uses img.vietqr.io, exact integer VND, ≤25-char memo (`CHI NETFLIX 6` style), the account’s Settings bank. Marking paid is manual.
+- [ ] VietQR is generated in-app by default, uses exact integer VND, ≤25-char memo (`CHI NETFLIX 6` style), the account’s Settings bank. Marking paid is manual.
 - [ ] Copyable text and revocable read-only links exist per plan and per person.
 - [ ] Export and delete-account work. Entitlements live on the account (Snow is comped Pro). No checkout.
 - [ ] UI is Northern Vietnamese (Pixie’s copy), Asia/Saigon dates, `52.000đ`.
@@ -374,7 +377,12 @@ Pixie’s mockups (sign-in, Home, plan detail, person, add payment, settings, bo
 
 ## 14. Open questions
 
-**None blocking.** Name, slug, and target domain are locked as **Dưa Góp / Duagop**, repo **`duagop`**, domain **duagop.app** (fallback `duagop.lavenxsnow.com` until the domain is bought). If the GitHub path differs, Steve creates `duagop` under Dũng’s account. Bank details are entered by Snow in Settings during M3. Google OAuth and a Resend (or equivalent) API key are Steve’s setup, not product questions.
+- **Existing plans at setup:** v1 supports bringing over old arrears and prepaid coverage without re-entering all transactions. Record this as an **opening position**, not as a receipt for money received in Dưa Góp. Example: An starts paid through 14/03; Chi starts with the period beginning 15/11 unpaid. For each membership, choose the first period to track and optionally the last consecutive period already settled. The opening position does not count as cash collected on Home. It does not recreate past receipts, partial amounts, or isolated settled periods. The owner can correct both markers until the first financial entry on that membership, after which the markers are locked. This is manual setup, not CSV or third-party import.
+- **Partial payments and credit:** Apply receipts oldest-first and retain excess as credit. Recompute fees on periods that are still open, including partially paid periods, when a change applies to them. Fully settled fees stay locked. If a valid fee reduction drops an open period below funds already allocated, settle at the new fee and turn the difference into credit; do not record a refund. Credit is tied to the membership and automatically applies to due periods only. A void reverses downstream credit allocations from that same receipt. The full-period-only assumption in the stack draft must be revised before implementing the ledger.
+- **Collection calendar:** Assign each collection period to the provider cycle that contains its start date. When monthly collection differs from an N-month provider cycle, budget each fixed monthly share over N months before splitting the remainder. Once a collection schedule has ledger data, do not edit its cadence or anchor in place. End the old schedule and set up a successor plan to change the collection schedule. The provider renewal date can be edited separately without changing historical collection-period identities.
+- **USD card charges:** For plans charged in VND to the card even when the provider lists USD, the actual card debit is the VND split basis; the USD list price is a reference. This is distinct from a plan whose member dues are denominated in USD. Before the actual debit is entered, a converted estimate is informational only: do not generate a QR or record a payment against those periods. When the debit is recorded, keep the original due date.
+- **Launch:** Snow is the only enabled owner at launch; `public_signup` is off. The email invitation mechanism remains available for later invited owners. Magic-link requests use the generic response in §4.
+- Bank details are entered by Snow in Settings during M3. Google OAuth and Resend are deployment setup, not product choices.
 
 ## Design-review decisions (Pete, 2026-12-07)
 - VietQR memo is `<Ten> <Goi> <so thang>` (Snow), e.g. `CHI NETFLIX 6`; no GOP prefix. Designed so a later bank-feed webhook (SePay/Casso style, Pro) can auto-match payments.

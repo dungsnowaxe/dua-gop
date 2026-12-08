@@ -8,6 +8,27 @@
       "when": 1796670252921,
       "tag": "0000_talented_odin",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796706979543,
+      "tag": "0001_living_leopardon",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796706983365,
+      "tag": "0002_seed-public-signup",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796707500870,
+      "tag": "0003_luxuriant_talisman",
+      "breakpoints": true
     }
   ]
 }

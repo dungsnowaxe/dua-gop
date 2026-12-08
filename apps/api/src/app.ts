@@ -1,5 +1,6 @@
 import { HealthResponseSchema } from '@duagop/shared';
 import { Hono } from 'hono';
+import { authRoutes } from './auth-routes.ts';
 import type { Env } from './env.ts';
 
 export const app = new Hono<{ Bindings: Env }>();
@@ -13,6 +14,8 @@ app.get('/api/health', async (c) => {
   });
   return c.json(payload);
 });
+
+app.route('/api', authRoutes);
 
 // Reserved bank-feed webhook seam (post-v1, §8).
 app.post('/hooks/bank/:provider/:integrationId', (c) => {

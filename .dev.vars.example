@@ -1,5 +1,8 @@
 # Copy to apps/api/.dev.vars for local wrangler dev (git-ignored).
-# Secrets are populated in M0 when Better Auth & Resend are wired.
+# Set BETTER_AUTH_URL to the browser origin (http://localhost:3000 for pnpm dev).
+# Set the first owner and the verified Resend sender before trying email sign-in.
+BOOTSTRAP_OWNER_EMAIL=
+RESEND_FROM=
 ENVIRONMENT=development
 BETTER_AUTH_URL=http://localhost:3000
 BETTER_AUTH_SECRET=replace-with-local-dev-secret

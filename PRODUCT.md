@@ -31,7 +31,7 @@ Dưa Góp brings a subscription list, a per-person paid-through ledger, and Viet
 - v1 is invite-only, with one owner per private account and Google or email magic-link sign-in. No contributor accounts, automatic reminders, bank matching, or Pro checkout.
 - A group plan link exposes only the details needed to reconcile the group bill; it must not expose bank details or contact notes. An individual link shows only that contributor’s dues and history and may include VietQR and bank details as a manual-transfer fallback. Both links are unlisted, read-only, and revocable.
 - Owners can export their data and delete their account. Export is not paywalled. No ads, analytics pixels, or sale of personal data.
-- See the [v1 product spec](docs/duagop-v1.md) for ledger rules and acceptance criteria, and the [stack spec](docs/duagop-stack.md) for implementation decisions. The final not-invited message and the bank for the real VietQR scan remain open.
+- See the [v1 product spec](docs/duagop-v1.md) for ledger rules and acceptance criteria, and the [stack spec](docs/duagop-stack.md) for implementation decisions. The bank for the real VietQR scan remains open.
 
 ## Brand Commitments
 
@@ -40,7 +40,7 @@ Dưa Góp brings a subscription list, a per-person paid-through ledger, and Viet
 
 ## Evidence on Hand
 
-- [Mobile drafts](docs/mobile-draft-design.png) and [desktop drafts](docs/desktop-draft-design.png) illustrate sign-in, dashboard states, plans, people, recording contributions and VietQR, bills, share views, and settings. They are workflow references, not approved build comps. Example names, amounts, and payment details are not production data.
+- [Mobile drafts](docs/mobile-draft-design.png) and [desktop drafts](docs/desktop-draft-design.png) illustrate sign-in, dashboard states, plans, people, recording contributions and VietQR, bills, share views, and settings. They are approved as the design direction for one responsive PWA, not pixel-perfect build comps. Missing flows are reviewed separately. Example names, amounts, and payment details are not production data.
 - The repository contains an app scaffold. The drafts describe intended workflows, not evidence that they have shipped or been validated in a real billing cycle.
 
 ## Product Principles

@@ -1,11 +1,91 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 
-/**
- * Application-wide settings (e.g. `public_signup`), stored in D1 so toggling
- * requires no redeploy. Business tables are added starting in M0/M1.
- */
+import { auth_user } from './auth-schema.ts';
+
+export * from './auth-schema.ts';
+
+// Application-wide switches, stored in D1 so toggling requires no redeploy.
 export const appSetting = sqliteTable('app_setting', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });
+
+export const account = sqliteTable(
+  'account',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    timezone: text('timezone').notNull().default('Asia/Saigon'),
+    locale: text('locale').notNull().default('vi-VN'),
+    plan: text('plan', { enum: ['free', 'pro'] })
+      .notNull()
+      .default('free'),
+    planStatus: text('plan_status', { enum: ['active', 'past_due', 'canceled', 'comped'] })
+      .notNull()
+      .default('active'),
+    entitlements: text('entitlements', { mode: 'json' })
+      .notNull()
+      .default(sql`'{}'`),
+    billingProvider: text('billing_provider', { enum: ['payos', 'polar', 'paddle'] }),
+    billingCustomerId: text('billing_customer_id'),
+  },
+  (t) => [
+    check('account_plan_check', sql`${t.plan} IN ('free', 'pro')`),
+    check(
+      'account_plan_status_check',
+      sql`${t.planStatus} IN ('active', 'past_due', 'canceled', 'comped')`,
+    ),
+    check(
+      'account_billing_provider_check',
+      sql`${t.billingProvider} IN ('payos', 'polar', 'paddle')`,
+    ),
+  ],
+);
+
+export const accountMember = sqliteTable(
+  'account_member',
+  {
+    accountId: text('account_id')
+      .notNull()
+      .references(() => account.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => auth_user.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['owner', 'co_owner'] }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.accountId, t.userId] }),
+    index('account_member_user_idx').on(t.userId),
+    check('account_member_role_check', sql`${t.role} IN ('owner', 'co_owner')`),
+    uniqueIndex('account_member_one_owner_idx')
+      .on(t.accountId)
+      .where(sql`${t.role} = 'owner'`),
+  ],
+);
+
+// A platform signup allowlist, not tenant data: invited users don't have an
+// account yet. Bootstrap invites can be created without an existing user.
+export const signupInvite = sqliteTable(
+  'signup_invite',
+  {
+    email: text('email').primaryKey(),
+    createdBy: text('created_by').references(() => auth_user.id, { onDelete: 'cascade' }),
+    redeemedAt: integer('redeemed_at'),
+  },
+  (t) => [
+    check(
+      'signup_invite_email_check',
+      sql`${t.email} <> '' AND ${t.email} = lower(trim(${t.email}))`,
+    ),
+  ],
+);

@@ -1,12 +1,12 @@
 # Dưa Góp (`duagop`) — stack spec (decided)
 
 **Author:** Steve (tech lead) · **Date:** 2026-12-07 (Asia/Saigon) · **Status:** Decided. Hand this to coding agents (Justin on frontend, cloud agents on the rest).
-**Build status:** no repo and no app code yet. Do not create the repo or write application code until Snow gives the go. Pixie's mockups in `/workspace/duagop/` still need Snow's sign-off before Justin builds UI.
-**Product rules:** `/workspace/specs/duagop-v1.md` remains the product source of truth (data model, ledger maths, VietQR memo rules, entitlements, privacy, milestones). This file is the stack and implementation source of truth. They are aligned as of 2026-12-07 (see below).
+**Build status:** The workspace scaffold exists; see [ADR 0001](adr/0001-monorepo-workspace-layout.md). The mobile and desktop drafts are approved as design direction; review missing flows separately before building them.
+**Product rules:** [`duagop-v1.md`](duagop-v1.md) remains the product source of truth (data model, ledger maths, VietQR memo rules, entitlements, privacy, milestones). This file is the stack and implementation source of truth. They are aligned as of 2026-12-07 (see below).
 
 ### Alignment with `duagop-v1.md`
 
-On 2026-12-07 Pete patched v1 to match this file: domain `duagop.lavenxsnow.com`, Solid 2 + Panda + Park UI on Workers Free, the `public_signup` default left open (seeded `false`), void-and-reenter edits, delete copy mentioning the 7-day backups, in-app VietQR with `img.vietqr.io` only as a fallback, passkeys after M0, and the "pay everything" memo. If the two files ever disagree again, flag it to Steve and Pete. Don't pick one yourself.
+This file and [ADR 0001](adr/0001-monorepo-workspace-layout.md) govern implementation. The product spec governs user-visible behavior. The product review confirmed Solid 2, `duagop.lavenxsnow.com`, invite-only launch, passkeys after M0, local VietQR by default, and disclosure of 7-day backups. Confirm any remaining conflicts that affect ledger behavior before implementation. The product review confirmed partial payments with a remaining balance; §5’s one-live-settlement assumption is not a complete allocation design. Resolve the product rules before revising the ledger schema.
 
 A short brainstorm that led to these decisions is archived at `/workspace/specs/.archive/duagop-stack-brainstorm-2026-12-07.md`. Do not treat the archive as current.
 
@@ -29,7 +29,7 @@ A short brainstorm that led to these decisions is archived at `/workspace/specs/
 | Ledger | Append-only `payment` rows. Edit = void + re-enter. `paid_through` / `next_due` are derived. Partial unique index: one live settlement per period. Integer minor units. Idempotency keys | D1 has no interactive transactions; constraints plus one `db.batch()` are the atomic unit |
 | Auth | Better Auth, Google + Resend magic link (900 s, confirm page). **Only owners sign in.** Members never sign in; their only surface is the read-only share link | Snow's framing. Schema may keep `claimed_user_id` for a later "claim my share", unused in v1 |
 | Share links | Stateless HMAC tokens. Revocable, rotatable, not stored in the clear. Share routes ignore cookies | Tokens stay secrets even if the DB is dumped |
-| Signup gate | `public_signup` flag, enforced in a Better Auth `databaseHooks.user.create.before` hook | Flipping it needs no schema change. Default value is open (§11) |
+| Signup gate | `public_signup` flag, enforced in a Better Auth `databaseHooks.user.create.before` hook | Flipping it needs no schema change. Seeded off for launch (§11) |
 | VietQR | Generated in-app (payload + client-side SVG). Golden test vectors. Snow scans one real code in M3. `img.vietqr.io` behind `VIETQR_MODE=remote` | Avoids sending the owner's bank details to a third-party image host |
 | Bank feed | Not in v1. Reserve an inbox table, an inline matcher, and the single-cron sweep. Match memo + amount only. First billing cycle is suggest-only | Seams now, feature later |
 | Tooling | pnpm (exact `packageManager`), Node 24 via mise + `.node-version`, oxlint (type-aware) + oxfmt, Vitest 5 + `@cloudflare/vitest-plugin`, Playwright | Matches Snow's toolchain. oxfmt is still 0.x / beta |
@@ -141,7 +141,7 @@ Node 24 via mise locally; commit `.node-version` (`24`) and `mise.toml` with the
 
 ## 3. Frontend rules
 
-Justin owns all screens, the PWA shell, the add-payment flow, and the share views, after Snow signs off Pixie's mockups. Design source: `/workspace/duagop/` (`mock/`, `COPY.md`, `BRAND.md`). In-app copy is Northern Vietnamese from Pixie's table; do not invent strings.
+Justin owns the screens, PWA shell, add-payment flow, and share views. Use the approved [mobile](mobile-draft-design.png) and [desktop](desktop-draft-design.png) drafts as the direction. Review missing flows and their Vietnamese copy separately before building them.
 
 **Stack**
 
@@ -175,8 +175,8 @@ Justin owns all screens, the PWA shell, the add-payment flow, and the share view
 ### 4.1 HTTP surface
 
 - All JSON and auth live under `/api/*`. Bank (and later billing) webhooks live under `/hooks/*`, public, no cookies, no CORS.
-- Better Auth is mounted at `/api/auth/*`. The instance is created **per request** from `env` (`createAuth(env)`). Secrets come from bindings, not module globals.
-- Env is parsed with Zod at boot; missing required secrets fail fast.
+- Explicit routes under `/api/auth/*` call Better Auth per request; the full Better Auth handler is not publicly mounted. `/api/me` reads identity from the session cookie and repairs missing workspace provisioning.
+- Validate auth bindings with Zod before handling auth. Return `503` for unconfigured auth; `/api/health` remains independent.
 - Runtime secrets (`wrangler secret put`, never `vars`, never build variables): `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `RESEND_API_KEY`, `SHARE_KEY`, and later `BANK_FEED_MASTER_KEY`.
 - `BETTER_AUTH_URL` in production is `https://duagop.lavenxsnow.com`.
 - Rate limiting uses the database store or the Workers Rate Limiting binding — not Better Auth's in-memory store, which is per-isolate and useless on Workers. Confirm the option name at scaffold.
@@ -196,8 +196,8 @@ v1 is one user, one account, role `owner`. The `account_member` table exists now
 - **Magic link via Resend:**
   - `expiresIn: 900` (the plugin default is 300 s; the design copy says 15 minutes).
   - `storeToken: "hashed"`.
-  - The emailed URL is **our** page `/signin/verify?token=…`, which shows a confirm button and then calls `authClient.magicLink.verify`. Do not put the Better Auth consume URL in the email — corporate scanners that GET the link would burn a single-use token.
-  - `sendMail({ to, subject, html, text })` is a one-module seam so the provider can change later.
+  - Email `/signin/verify#token=…`. The page reads the fragment and sends `{ token }` to `POST /api/auth/magic-link/confirm` only after explicit confirmation. Keeping the token in the fragment keeps it out of the initial request URL. The magic-link consuming GET is only called inside the Worker; scanners cannot consume it by opening the email URL. A successful confirmation returns `204` with a session cookie, not a session token in JSON.
+  - The mail transport runs in `waitUntil`; responses do not wait on Resend. The transport is mocked in local Worker tests.
 
 ### 4.4 Signup gate
 
@@ -218,15 +218,17 @@ databaseHooks: {
 }
 ```
 
-Also check in `sendMagicLink`: do not send mail to an address that is neither an existing user nor allowed to sign up (protects the Resend quota).
+Check mail eligibility in a Better Auth request hook before issuing a token: do not send mail to addresses that are neither existing users nor allowed to sign up. Recheck signup rules when the token is consumed.
 
 `ensureAccountForUser(userId)` creates `account` + `account_member(owner)` and marks the invite redeemed with `INSERT … ON CONFLICT DO NOTHING`. Run it in `user.create.after` **and** lazily on the first `/api/me`, so a crash between steps heals.
 
-The **default value of `public_signup` and the not-invited copy are open** (§11). Until Snow decides, seed `public_signup = false` so an unknown email cannot create an account, and keep the not-invited string behind Pixie's copy key so it can change without a rewrite. Implement and test **both** flag values in M0.
+Seed `public_signup=false` without replacing any existing value. Use the generic magic-link response from the product spec regardless of email eligibility. Implement and test **both** flag values in M0.
 
 M0 spike (must pass): two concurrent magic-link verifications of the same token; exactly one session is created. If the Drizzle adapter is not atomic on D1, fall back to Better Auth's native D1 dialect (`database: env.DB`) for auth only, and keep business tables on Drizzle.
 
 Prefer the Drizzle adapter (`provider: "sqlite"`) so auth tables and business tables share one schema and one migration path. Auth tables come from `npx auth@latest generate` into that schema, then `drizzle-kit generate`. Do not use Better Auth's `migrate` CLI or `getMigrations` against D1 (the CLI cannot reach D1; `getMigrations` is Kysely-only).
+
+For local development, copy `.dev.vars.example` to the ignored `apps/api/.dev.vars`, set `BETTER_AUTH_URL` to the browser origin (`http://localhost:3000` with `pnpm dev`), and run `pnpm --filter @duagop/api db:migrate:local`. Set `BOOTSTRAP_OWNER_EMAIL` to the initial owner; the first verified sign-in provisions a comped Pro workspace. Configure a Google OAuth callback at `<origin>/api/auth/callback/google` and provide `RESEND_API_KEY` plus `RESEND_FROM` for actual mail delivery. Local API tests use synthetic provider bindings; the sign-in and confirmation pages are a separate UI slice.
 
 ### 4.5 Tenancy
 
@@ -465,7 +467,7 @@ Expected v1 bill: **$0 / month**, plus nothing new for the domain (it is already
 
 ## 10. Milestones (M0–M4)
 
-Pixie mockups are shown to Snow and approved **before** Justin builds UI. The repo, D1, and auth can start after Snow's go on this stack, in parallel with that sign-off. Screens wait.
+The responsive designs are approved as a direction, and Snow approved starting the local M0 account and invitation foundation. UI flows not in the drafts still need review.
 
 | ID | Scope | Acceptance |
 | --- | --- | --- |
@@ -483,7 +485,7 @@ Passkeys: enable right after M0, not in M0. Bank auto-match: after v1, as §8.
 
 Only these remain. Everything else in this file is decided.
 
-1. **`public_signup` default, and the not-invited copy.** The flag and hook are required. Snow is deciding whether owner signup ships invite-only or open, and what to show an unknown email. Until that decision, seed `false` and keep the string behind Pixie's copy key. (This is a product decision, not a stack one; v1 now marks it open too.)
+1. **Launch auth (resolved).** Seed `public_signup=false`; Snow is the only enabled owner at launch. Use the same magic-link response for eligible and ineligible emails, per product spec §4.
 2. **Which bank Snow will use for the M3 QR scan** (and then in Settings). Required before the real scan; not required to start M0–M2.
 3. **SePay vs Casso for the later bank feed, and the privacy implication:** the provider will see incoming transfers on the linked account. Not needed in v1. Snow's call when that work is scheduled.
 
