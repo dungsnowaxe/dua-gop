@@ -5,8 +5,9 @@ import {
   type D1Migration,
   waitOnExecutionContext,
 } from 'cloudflare:test';
-import { GoogleSignInResponseSchema } from '@duagop/shared';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { CappedFeature, WorkspacePlan } from '@duagop/core';
+import { GoogleSignInResponseSchema, type WorkspaceSession } from '@duagop/shared';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
 import { app } from './app.ts';
 import type { Env } from './env.ts';
 
@@ -19,6 +20,11 @@ declare global {
     }
   }
 }
+
+// The build's typecheck covers even domain values that /api/me does not emit yet.
+type WirePlan = WorkspaceSession['workspacePlan'];
+expectTypeOf<Pick<WirePlan, 'plan' | 'status'>>().toEqualTypeOf<WorkspacePlan>();
+expectTypeOf<WirePlan['limits'][number]['feature']>().toEqualTypeOf<CappedFeature>();
 
 const origin = 'https://duagop.test';
 const bindings: Env = {
