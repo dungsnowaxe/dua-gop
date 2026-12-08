@@ -12,6 +12,16 @@ and synthetic bindings. Email is captured at the outbound transport, and the
 Google handoff and declined callback are tested without contacting Google. No
 local credentials or deployment are needed.
 
+## Verify PWA installation
+
+The desktop and mobile Chromium E2E projects check installability and offline
+behavior against the built app. To verify OS integration, open the app on HTTPS
+in a supported phone and desktop browser, install it from the browser menu, and
+relaunch from the Bát dưa icon. Check that it opens without browser chrome, that
+**Cài đặt** shows the workspace plan when signed in, and that a reload while
+offline does not show saved plan data. Repeat with real read-only links once
+those routes ship; local E2E currently uses synthetic share paths.
+
 ## How browser mode fits this stack
 
 - The `test.browser` block in `vite.config.ts` replaces `environment: 'jsdom'`: Vitest launches Chromium through Playwright (`provider: playwright()` from `@vitest/browser-playwright`) and runs each test file in a real page — real layout, real events, real CSS.

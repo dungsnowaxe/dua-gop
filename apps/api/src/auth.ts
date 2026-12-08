@@ -92,6 +92,23 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, 'wait
     return accountId;
   }
 
+  async function readOwnerPlan(user: { id: string; email: string; name: string }) {
+    const accountId = await ensureOwnerAccount(user);
+    const [workspace] = await db
+      .select({ plan: account.plan, status: account.planStatus })
+      .from(account)
+      .innerJoin(accountMember, eq(accountMember.accountId, account.id))
+      .where(
+        and(
+          eq(account.id, accountId),
+          eq(accountMember.userId, user.id),
+          eq(accountMember.role, 'owner'),
+        ),
+      )
+      .limit(1);
+    return workspace && { accountId, workspace };
+  }
+
   const auth = betterAuth({
     baseURL: origin,
     secret: config.BETTER_AUTH_SECRET,
@@ -169,7 +186,7 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, 'wait
   return {
     auth,
     origin,
-    ensureOwnerAccount,
+    readOwnerPlan,
     emailConfigured: Boolean(config.RESEND_API_KEY && config.RESEND_FROM),
   };
 }

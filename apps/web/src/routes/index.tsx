@@ -94,6 +94,9 @@ export default function Home() {
               <h2>Không gian làm việc</h2>
               <p>Chào {workspace().user.name || workspace().user.email}!</p>
               <p class="auth-owner">{workspace().user.email}</p>
+              <a class={secondaryButton} href="/settings">
+                Cài đặt
+              </a>
               <button
                 class={secondaryButton}
                 type="button"
