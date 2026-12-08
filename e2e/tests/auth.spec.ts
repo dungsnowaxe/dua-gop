@@ -1,0 +1,100 @@
+import { expect } from '@playwright/test';
+import { invitedEmail, ownerEmail, test } from '../worker-fixture.ts';
+
+test('eligible and unknown emails get the same sign-in instructions', async ({ page, worker }) => {
+  await page.goto('/');
+  await page.getByLabel('Email đăng nhập').fill(ownerEmail);
+  await page.getByRole('button', { name: 'Gửi link đăng nhập' }).click();
+  const instructions = 'Nếu email này có quyền truy cập, bạn sẽ nhận được liên kết đăng nhập.';
+  await expect(page.getByText(instructions, { exact: true })).toBeVisible();
+  await expect.poll(() => worker.outbox.get(ownerEmail)).toContain('/signin/verify#token=');
+
+  await page.getByRole('button', { name: 'Dùng email khác' }).click();
+  await page.getByLabel('Email đăng nhập').fill('unknown@example.test');
+  await page.getByRole('button', { name: 'Gửi link đăng nhập' }).click();
+  await expect(page.getByText(instructions, { exact: true })).toBeVisible();
+});
+
+test('opening a link does not sign in; confirmation opens the owner workspace and sign-out ends the session', async ({
+  page,
+  browser,
+  worker,
+}) => {
+  const owner = await browser.newPage({ baseURL: worker.origin });
+  async function signInLink(tab: typeof page, email: string) {
+    await tab.goto('/');
+    await tab.getByLabel('Email đăng nhập').fill(email);
+    await tab.getByRole('button', { name: 'Gửi link đăng nhập' }).click();
+    await expect(tab.getByRole('heading', { name: 'Xem hộp thư nhé' })).toBeVisible();
+    await expect.poll(() => worker.outbox.get(email)).toContain('/signin/verify#token=');
+    const link = worker.outbox.get(email);
+    if (!link) throw new Error('Email fixture did not receive a link');
+    return link;
+  }
+  try {
+    const link = await signInLink(page, invitedEmail);
+    await page.goto(link);
+    await expect(page.getByRole('button', { name: 'Xác nhận đăng nhập' })).toBeVisible();
+    expect((await page.request.get('/api/me')).status()).toBe(401);
+    await page.reload();
+    await page.getByRole('button', { name: 'Xác nhận đăng nhập' }).click();
+    await expect(page).toHaveURL(`${worker.origin}/`);
+    await expect(page.getByRole('heading', { name: 'Không gian làm việc' })).toBeVisible();
+    await expect(page.getByText(invitedEmail, { exact: true })).toBeVisible();
+    const invited = await page.request.get('/api/me');
+    expect(invited.ok()).toBe(true);
+    const workspace = (await invited.json()) as { accountId: string };
+    expect(workspace.accountId).toBeTruthy();
+
+    await owner.goto(await signInLink(owner, ownerEmail));
+    await owner.getByRole('button', { name: 'Xác nhận đăng nhập' }).click();
+    await expect(owner.getByText(ownerEmail, { exact: true })).toBeVisible();
+    await expect(owner.getByText(invitedEmail, { exact: true })).toHaveCount(0);
+    const other = await owner.request.get('/api/me');
+    expect(other.ok()).toBe(true);
+    const otherWorkspace = (await other.json()) as { accountId: string };
+    expect(otherWorkspace.accountId).toBeTruthy();
+    expect(otherWorkspace.accountId).not.toBe(workspace.accountId);
+
+    await page.reload();
+    await expect(page.getByText(invitedEmail, { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Đăng xuất' }).click();
+    await expect(page.getByLabel('Email đăng nhập')).toBeVisible();
+    expect((await page.request.get('/api/me')).status()).toBe(401);
+    expect((await owner.request.get('/api/me')).ok()).toBe(true);
+
+    await page.goto(link);
+    await page.getByRole('button', { name: 'Xác nhận đăng nhập' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Link đã hết hạn hoặc đã được dùng' }),
+    ).toBeVisible();
+    await page.getByRole('link', { name: 'Xin link mới' }).click();
+    await expect(page.getByLabel('Email đăng nhập')).toBeVisible();
+  } finally {
+    await owner.close();
+  }
+});
+
+test('Google sign-in hands off to Google and a declined callback returns to sign-in', async ({
+  page,
+  worker,
+}) => {
+  await page.route('https://accounts.google.com/**', async (route) => {
+    const google = new URL(route.request().url());
+    const callback = new URL('/api/auth/callback/google', worker.origin);
+    expect(google.searchParams.get('redirect_uri')).toBe(callback.href);
+    const state = google.searchParams.get('state');
+    expect(state).toBeTruthy();
+    callback.search = new URLSearchParams({
+      error: 'access_denied',
+      state: state ?? '',
+    }).toString();
+    await route.fulfill({ status: 302, headers: { location: callback.href } });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Tiếp tục với Google' }).click();
+  await expect(page).toHaveURL(/\/signin\?error=/);
+  await expect(page.getByRole('alert')).toContainText('Chưa đăng nhập được bằng Google');
+  await expect(page.getByLabel('Email đăng nhập')).toBeVisible();
+});

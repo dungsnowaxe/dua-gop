@@ -1,3 +1,4 @@
+import { MagicLinkEmailSchema } from '@duagop/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { createAuth } from './auth.ts';
@@ -11,7 +12,6 @@ authRoutes.use('*', async (c, next) => {
   await next();
 });
 
-const emailInput = z.object({ email: z.string().trim().toLowerCase().pipe(z.email()) });
 const tokenInput = z.object({ token: z.string().regex(/^[A-Za-z]{32}$/) });
 
 function authRequest(request: Request, origin: string, path: string, body: object) {
@@ -29,7 +29,7 @@ authRoutes.post('/auth/sign-in/magic-link', async (c) => {
   const settings = createAuth(c.env, c.executionCtx);
   if (!settings?.emailConfigured) return c.json({ error: 'auth_unavailable' }, 503);
   if (c.req.header('origin') !== settings.origin) return c.json({ error: 'invalid_origin' }, 403);
-  const parsed = emailInput.safeParse(await c.req.json().catch(() => null));
+  const parsed = MagicLinkEmailSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'invalid_email' }, 400);
   return settings.auth.handler(
     authRequest(c.req.raw, settings.origin, 'sign-in/magic-link', parsed.data),

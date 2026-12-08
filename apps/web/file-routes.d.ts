@@ -45,6 +45,18 @@ declare module "virtual:file-routes" {
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/index"), Extract<"default", keyof typeof import("./src/routes/index")>>>;
       $$route?: undefined;
+    },
+    {
+      path: "/signin/";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/signin/index"), Extract<"default", keyof typeof import("./src/routes/signin/index")>>>;
+      $$route?: undefined;
+    },
+    {
+      path: "/signin/verify";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/signin/verify"), Extract<"default", keyof typeof import("./src/routes/signin/verify")>>>;
+      $$route?: undefined;
     }
   ];
   export default routes;
@@ -65,6 +77,22 @@ declare module "virtual:file-routes" {
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/[...404]"), Extract<"default", keyof typeof import("./src/routes/[...404]")>>>;
       $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/[...404]"), Extract<"route", keyof typeof import("./src/routes/[...404]")>>>;
+      children?: undefined;
+    },
+    {
+      path: "/signin/";
+      id: "/signin/";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/signin/index"), Extract<"default", keyof typeof import("./src/routes/signin/index")>>>;
+      $$route?: undefined;
+      children?: undefined;
+    },
+    {
+      path: "/signin/verify";
+      id: "/signin/verify";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/signin/verify"), Extract<"default", keyof typeof import("./src/routes/signin/verify")>>>;
+      $$route?: undefined;
       children?: undefined;
     }
   ];

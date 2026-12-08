@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from '../worker-fixture.ts';
 
-test('serves the Solid SPA and /api/health from the single Worker', async ({ page, request }) => {
+test('serves the database health check from the local Worker', async ({ request }) => {
   const health = await request.get('/api/health');
   expect(health.ok()).toBe(true);
   expect(await health.json()).toEqual({
@@ -8,12 +9,4 @@ test('serves the Solid SPA and /api/health from the single Worker', async ({ pag
     service: 'duagop',
     db: 'ok',
   });
-
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Dưa Góp' })).toBeVisible();
-  await expect(page.getByText('52.000đ')).toBeVisible();
-
-  const button = page.getByRole('button', { name: 'Clicks: 0' });
-  await button.click();
-  await expect(page.getByRole('button', { name: 'Clicks: 1' })).toBeVisible();
 });

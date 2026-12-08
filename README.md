@@ -4,6 +4,14 @@ This is `basic` with its test suite moved from jsdom to [Vitest browser mode](ht
 
 **Deployment contract** (inherited from `basic`): zero server dependencies — `vite build` emits a purely static site; deploy `dist/client` anywhere. No server, no `start` script: Node hosts that run `npm start` after building (Firebase App Hosting, most buildpacks) need either the platform's static product or the SSR flip — see `basic`'s README. Test tooling never ships to the client.
 
+## Verify owner sign-in locally
+
+Run `pnpm build:app` and `pnpm test:e2e` (install Playwright Chromium first). The
+suite serves the built SPA and API from a local Worker with fresh D1 databases
+and synthetic bindings. Email is captured at the outbound transport, and the
+Google handoff and declined callback are tested without contacting Google. No
+local credentials or deployment are needed.
+
 ## How browser mode fits this stack
 
 - The `test.browser` block in `vite.config.ts` replaces `environment: 'jsdom'`: Vitest launches Chromium through Playwright (`provider: playwright()` from `@vitest/browser-playwright`) and runs each test file in a real page — real layout, real events, real CSS.
