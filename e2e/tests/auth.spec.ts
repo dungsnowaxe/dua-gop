@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { invitedEmail, ownerEmail, test } from '../worker-fixture.ts';
 
 test('eligible and unknown emails get the same sign-in instructions', async ({ page, worker }) => {
@@ -15,24 +15,25 @@ test('eligible and unknown emails get the same sign-in instructions', async ({ p
   await expect(page.getByText(instructions, { exact: true })).toBeVisible();
 });
 
+async function signInLink(tab: Page, email: string, outbox: ReadonlyMap<string, string>) {
+  await tab.goto('/');
+  await tab.getByLabel('Email đăng nhập').fill(email);
+  await tab.getByRole('button', { name: 'Gửi link đăng nhập' }).click();
+  await expect(tab.getByRole('heading', { name: 'Xem hộp thư nhé' })).toBeVisible();
+  await expect.poll(() => outbox.get(email)).toContain('/signin/verify#token=');
+  const link = outbox.get(email);
+  if (!link) throw new Error('Email fixture did not receive a link');
+  return link;
+}
+
 test('opening a link does not sign in; confirmation opens the owner workspace and sign-out ends the session', async ({
   page,
   browser,
   worker,
 }) => {
   const owner = await browser.newPage({ baseURL: worker.origin });
-  async function signInLink(tab: typeof page, email: string) {
-    await tab.goto('/');
-    await tab.getByLabel('Email đăng nhập').fill(email);
-    await tab.getByRole('button', { name: 'Gửi link đăng nhập' }).click();
-    await expect(tab.getByRole('heading', { name: 'Xem hộp thư nhé' })).toBeVisible();
-    await expect.poll(() => worker.outbox.get(email)).toContain('/signin/verify#token=');
-    const link = worker.outbox.get(email);
-    if (!link) throw new Error('Email fixture did not receive a link');
-    return link;
-  }
   try {
-    const link = await signInLink(page, invitedEmail);
+    const link = await signInLink(page, invitedEmail, worker.outbox);
     await page.goto(link);
     await expect(page.getByRole('button', { name: 'Xác nhận đăng nhập' })).toBeVisible();
     expect((await page.request.get('/api/me')).status()).toBe(401);
@@ -46,7 +47,7 @@ test('opening a link does not sign in; confirmation opens the owner workspace an
     const workspace = (await invited.json()) as { accountId: string };
     expect(workspace.accountId).toBeTruthy();
 
-    await owner.goto(await signInLink(owner, ownerEmail));
+    await owner.goto(await signInLink(owner, ownerEmail, worker.outbox));
     await owner.getByRole('button', { name: 'Xác nhận đăng nhập' }).click();
     await expect(owner.getByText(ownerEmail, { exact: true })).toBeVisible();
     await expect(owner.getByText(invitedEmail, { exact: true })).toHaveCount(0);
@@ -73,6 +74,46 @@ test('opening a link does not sign in; confirmation opens the owner workspace an
   } finally {
     await owner.close();
   }
+});
+
+test('confirmation uses the newest link after a same-document fragment change', async ({
+  page,
+  worker,
+}) => {
+  const first = await signInLink(page, invitedEmail, worker.outbox);
+  const latest = await signInLink(page, ownerEmail, worker.outbox);
+  await page.goto(first);
+  const confirm = page.getByRole('button', { name: 'Xác nhận đăng nhập' });
+  await expect(confirm).toBeVisible();
+
+  await page.goto(new URL('#invalid', first).href);
+  await expect(page.getByRole('link', { name: 'Xin link mới' })).toBeVisible();
+
+  await page.goto(latest);
+  await confirm.click();
+  await expect(page.getByText(ownerEmail, { exact: true })).toBeVisible();
+});
+
+test('a workspace tab rechecks the owner when it regains focus', async ({
+  page,
+  context,
+  worker,
+}) => {
+  await page.goto(await signInLink(page, invitedEmail, worker.outbox));
+  await page.getByRole('button', { name: 'Xác nhận đăng nhập' }).click();
+  await expect(page.getByText(invitedEmail, { exact: true })).toBeVisible();
+
+  const otherTab = await context.newPage();
+  await otherTab.goto('/');
+  await otherTab.getByRole('button', { name: 'Đăng xuất' }).click();
+  await otherTab.goto(await signInLink(otherTab, ownerEmail, worker.outbox));
+  await otherTab.getByRole('button', { name: 'Xác nhận đăng nhập' }).click();
+  await expect(otherTab.getByText(ownerEmail, { exact: true })).toBeVisible();
+
+  // Headless Chromium can keep both tabs focused; dispatch the lifecycle event explicitly.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText(ownerEmail, { exact: true })).toBeVisible();
+  await expect(page.getByText(invitedEmail, { exact: true })).toHaveCount(0);
 });
 
 test('Google sign-in hands off to Google and a declined callback returns to sign-in', async ({

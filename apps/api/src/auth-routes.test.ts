@@ -5,6 +5,7 @@ import {
   type D1Migration,
   waitOnExecutionContext,
 } from 'cloudflare:test';
+import { GoogleSignInResponseSchema } from '@duagop/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { app } from './app.ts';
 import type { Env } from './env.ts';
@@ -86,7 +87,10 @@ beforeEach(async () => {
   });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('owner sign-in', () => {
   test('invite-only requests look identical, and a withdrawn invite cannot create a user', async () => {
@@ -141,6 +145,28 @@ describe('owner sign-in', () => {
   });
 
   test.each([
+    [14 * 60 + 59, 204],
+    [15 * 60 + 1, 400],
+  ])('confirms an unused link at age %i seconds with status %i', async (age, status) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const issuedAt = new Date('2026-06-01T12:00:00Z').getTime();
+    vi.setSystemTime(issuedAt);
+    await env.DB.prepare('INSERT INTO signup_invite (email) VALUES (?)').bind(email).run();
+    expect((await askForLink(email)).status).toBe(200);
+    const token = issuedToken();
+
+    vi.setSystemTime(issuedAt + age * 1000);
+    const response = await confirm(token);
+    expect(response.status).toBe(status);
+    if (status === 400) {
+      expect(await response.json()).toEqual({ error: 'invalid_link' });
+      expect(response.headers.has('Set-Cookie')).toBe(false);
+    } else {
+      expect(response.headers.get('Set-Cookie')).toContain('session_token');
+    }
+  });
+
+  test.each([
     ['owner@example.test', false, 'pro', 'comped'],
     ['new@example.test', true, 'free', 'active'],
   ] as const)(
@@ -162,7 +188,7 @@ describe('owner sign-in', () => {
   test('starts Google OAuth with the Worker callback', async () => {
     const response = await post('/api/auth/sign-in/social', {});
     expect(response.status).toBe(200);
-    const result: { url: string } = await response.json();
+    const result = GoogleSignInResponseSchema.parse(await response.json());
     const redirect = new URL(result.url);
     expect(redirect.origin).toBe('https://accounts.google.com');
     expect(redirect.searchParams.get('redirect_uri')).toBe(`${origin}/api/auth/callback/google`);
