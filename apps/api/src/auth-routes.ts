@@ -1,4 +1,4 @@
-import { MagicLinkEmailSchema } from '@duagop/shared';
+import { MagicLinkEmailSchema, WorkspaceSessionSchema } from '@duagop/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { createAuth } from './auth.ts';
@@ -89,8 +89,10 @@ authRoutes.get('/me', async (c) => {
   const session = await settings.auth.api.getSession({ headers: c.req.raw.headers });
   if (!session?.user.emailVerified) return c.json({ error: 'unauthorized' }, 401);
   const accountId = await settings.ensureOwnerAccount(session.user);
-  return c.json({
-    accountId,
-    user: { id: session.user.id, name: session.user.name, email: session.user.email },
-  });
+  return c.json(
+    WorkspaceSessionSchema.parse({
+      accountId,
+      user: { id: session.user.id, name: session.user.name, email: session.user.email },
+    }),
+  );
 });

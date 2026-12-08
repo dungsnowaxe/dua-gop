@@ -1,19 +1,25 @@
 import { createSignal, Match, onSettled, Show, Switch } from 'solid-js';
-import { authRateLimited, authUnavailable, postAuth } from '../../auth-api';
+import { authResponseError, authUnavailable, postAuth } from '../../auth-api';
 import AuthLayout, { primaryButton } from '../../components/AuthLayout';
 
 export default function Verify() {
   const [state, setState] = createSignal<'loading' | 'ready' | 'invalid'>('loading');
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal('');
-  let token: string | null = null;
+  const readToken = () => new URLSearchParams(window.location.hash.slice(1)).get('token');
 
   onSettled(() => {
-    token = new URLSearchParams(window.location.hash.slice(1)).get('token');
-    setState(token ? 'ready' : 'invalid');
+    const syncLink = () => {
+      setError('');
+      setState(readToken() ? 'ready' : 'invalid');
+    };
+    syncLink();
+    window.addEventListener('hashchange', syncLink);
+    return () => window.removeEventListener('hashchange', syncLink);
   });
 
   async function confirm() {
+    const token = readToken();
     if (!token || busy()) return;
     setError('');
     setBusy(true);
@@ -23,15 +29,16 @@ export default function Verify() {
         window.location.replace('/');
         return;
       }
+      // A failed confirmation must not clear or annotate a newer link.
+      if (readToken() !== token) return;
       if (response.status === 400) {
-        token = null;
         window.history.replaceState(window.history.state, '', window.location.pathname);
         setState('invalid');
         return;
       }
-      setError(response.status === 429 ? authRateLimited : authUnavailable);
+      setError(authResponseError(response));
     } catch {
-      setError(authUnavailable);
+      if (readToken() === token) setError(authUnavailable);
     } finally {
       setBusy(false);
     }

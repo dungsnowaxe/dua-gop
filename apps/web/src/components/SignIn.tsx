@@ -1,6 +1,6 @@
-import { MagicLinkEmailSchema } from '@duagop/shared';
+import { GoogleSignInResponseSchema, MagicLinkEmailSchema } from '@duagop/shared';
 import { createSignal, onSettled, Show } from 'solid-js';
-import { authRateLimited, authUnavailable, postAuth } from '../auth-api';
+import { authResponseError, authUnavailable, postAuth } from '../auth-api';
 import AuthLayout, { emailInput, primaryButton, secondaryButton } from './AuthLayout';
 
 export default function SignIn() {
@@ -24,10 +24,10 @@ export default function SignIn() {
     try {
       const response = await postAuth('sign-in/social');
       if (!response.ok) {
-        setError(response.status === 429 ? authRateLimited : googleError);
+        setError(authResponseError(response, googleError));
         return;
       }
-      const result = (await response.json()) as { url: string };
+      const result = GoogleSignInResponseSchema.parse(await response.json());
       const google = new URL(result.url);
       if (google.origin !== 'https://accounts.google.com') throw new Error('Unexpected OAuth URL');
       window.location.assign(google.href);
@@ -52,7 +52,7 @@ export default function SignIn() {
     try {
       const response = await postAuth('sign-in/magic-link', parsed.data);
       if (!response.ok) {
-        setError(response.status === 429 ? authRateLimited : authUnavailable);
+        setError(authResponseError(response));
         return;
       }
       setSentTo(parsed.data.email);

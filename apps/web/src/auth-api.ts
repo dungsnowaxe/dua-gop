@@ -7,4 +7,8 @@ export function postAuth(path: string, payload: object = {}) {
 }
 
 export const authUnavailable = 'Chưa kết nối được. Bạn thử lại nhé.';
-export const authRateLimited = 'Bạn thử hơi nhiều lần. Đợi một lát rồi thử lại nhé.';
+const authRateLimited = 'Bạn thử hơi nhiều lần. Đợi một lát rồi thử lại nhé.';
+
+export function authResponseError(response: Response, fallback = authUnavailable) {
+  return response.status === 429 ? authRateLimited : fallback;
+}
