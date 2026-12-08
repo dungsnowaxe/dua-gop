@@ -1,0 +1,46 @@
+import { providerMonth, workspaceLimit } from '@duagop/core';
+import { PlanInputSchema } from '@duagop/shared';
+import { Hono } from 'hono';
+import { requireOwner, type OwnerEnv } from './account-scope.ts';
+import { plansRepo } from './plans-repo.ts';
+
+export const plansRoutes = new Hono<OwnerEnv>();
+
+plansRoutes.get('/home', requireOwner, async (c) => {
+  const scope = c.get('accountScope');
+  const plans = await plansRepo(c.env.DB, scope).list();
+  return c.json({ ...providerMonth(plans, new Date(), scope.timezone), plans });
+});
+
+plansRoutes.get('/plans', requireOwner, async (c) => {
+  return c.json(await plansRepo(c.env.DB, c.get('accountScope')).list());
+});
+
+plansRoutes.get('/plans/:id', requireOwner, async (c) => {
+  const plan = await plansRepo(c.env.DB, c.get('accountScope')).get(c.req.param('id'));
+  return plan ? c.json(plan) : c.json({ error: 'plan_not_found' }, 404);
+});
+
+plansRoutes.post('/plans', requireOwner, async (c) => {
+  const parsed = PlanInputSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_plan' }, 400);
+  const scope = c.get('accountScope');
+  const limit = workspaceLimit({ plan: scope.plan, status: scope.planStatus }, 'plans');
+  const plan = await plansRepo(c.env.DB, scope).create(parsed.data, limit);
+  return plan ? c.json(plan, 201) : c.json({ error: 'plan_limit', limit }, 409);
+});
+
+plansRoutes.put('/plans/:id', requireOwner, async (c) => {
+  const parsed = PlanInputSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'invalid_plan' }, 400);
+  const plan = await plansRepo(c.env.DB, c.get('accountScope')).update(
+    c.req.param('id'),
+    parsed.data,
+  );
+  return plan ? c.json(plan) : c.json({ error: 'plan_not_found' }, 404);
+});
+
+plansRoutes.delete('/plans/:id', requireOwner, async (c) => {
+  const plan = await plansRepo(c.env.DB, c.get('accountScope')).removePersonal(c.req.param('id'));
+  return plan ? c.body(null, 204) : c.json({ error: 'plan_not_found' }, 404);
+});
