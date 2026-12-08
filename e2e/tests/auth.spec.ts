@@ -15,12 +15,22 @@ test('eligible and unknown emails get the same sign-in instructions', async ({ p
   await expect(page.getByText(instructions, { exact: true })).toBeVisible();
 });
 
-test('opening a link does not sign in; confirmation opens the owner workspace and sign-out ends the session', async ({
+test('verified sessions show their own workspace plan, and sign-out ends access', async ({
   page,
   browser,
   worker,
+  viewport,
+  isMobile,
+  hasTouch,
+  deviceScaleFactor,
 }) => {
-  const owner = await browser.newPage({ baseURL: worker.origin });
+  const owner = await browser.newPage({
+    baseURL: worker.origin,
+    viewport,
+    isMobile,
+    hasTouch,
+    deviceScaleFactor,
+  });
   async function signInLink(tab: typeof page, email: string) {
     await tab.goto('/');
     await tab.getByLabel('Email đăng nhập').fill(email);
@@ -56,12 +66,30 @@ test('opening a link does not sign in; confirmation opens the owner workspace an
     expect(otherWorkspace.accountId).toBeTruthy();
     expect(otherWorkspace.accountId).not.toBe(workspace.accountId);
 
+    await page.getByRole('link', { name: 'Cài đặt' }).click();
+    await expect(page.getByRole('heading', { name: 'Cài đặt' })).toBeVisible();
+    await expect(page.getByText('Free', { exact: true })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Giới hạn workspace' })).toHaveCount(0);
+
+    await owner.getByRole('link', { name: 'Cài đặt' }).click();
+    await expect(owner.getByText('Pro · được tặng', { exact: true })).toBeVisible();
+    await owner.context().setOffline(true);
+    await owner.reload();
+    await expect(owner.getByRole('alert')).toBeVisible();
+    await expect(owner.getByText('Pro · được tặng', { exact: true })).toHaveCount(0);
+    await owner.context().setOffline(false);
+
+    await page.getByRole('link', { name: 'Trang chủ' }).click();
     await page.reload();
     await expect(page.getByText(invitedEmail, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Đăng xuất' }).click();
     await expect(page.getByLabel('Email đăng nhập')).toBeVisible();
     expect((await page.request.get('/api/me')).status()).toBe(401);
     expect((await owner.request.get('/api/me')).ok()).toBe(true);
+
+    await page.goto('/settings');
+    await expect(page.getByRole('link', { name: 'Đăng nhập' })).toBeVisible();
+    await expect(page.getByText('Free', { exact: true })).toHaveCount(0);
 
     await page.goto(link);
     await page.getByRole('button', { name: 'Xác nhận đăng nhập' }).click();

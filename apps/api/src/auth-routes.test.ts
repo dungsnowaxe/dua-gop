@@ -159,6 +159,41 @@ describe('owner sign-in', () => {
     },
   );
 
+  test('returns the current workspace plan from the verified session, not a requested account', async () => {
+    await env.DB.prepare('INSERT INTO signup_invite (email) VALUES (?)').bind(email).run();
+    async function signIn(address: string) {
+      outbox = [];
+      expect((await askForLink(address)).status).toBe(200);
+      const response = await confirm(issuedToken());
+      expect(response.status).toBe(204);
+      const cookie = response.headers
+        .getSetCookie()
+        .find((value) => value.includes('session_token'));
+      if (!cookie) throw new Error('Missing session cookie');
+      return { cookie: cookie.split(';')[0] ?? '' };
+    }
+    const owner = await signIn('owner@example.test');
+    const invited = await signIn(email);
+    const ownerProfile = await request('/api/me', { headers: owner });
+    expect(ownerProfile.headers.get('cache-control')).toBe('no-store');
+    const profile: { accountId: string; workspacePlan: unknown } = await ownerProfile.json();
+    expect(profile.workspacePlan).toMatchObject({ plan: 'pro', status: 'comped' });
+    const path = `/api/me?accountId=${profile.accountId}`;
+    expect((await request(path)).status).toBe(401);
+    const free = await request(path, { headers: invited });
+    expect(free.status).toBe(200);
+    expect(await free.json()).toMatchObject({
+      workspacePlan: { plan: 'free', status: 'active' },
+    });
+    await env.DB.prepare("UPDATE account SET plan = 'free', plan_status = 'active' WHERE id = ?")
+      .bind(profile.accountId)
+      .run();
+    const updated = await request('/api/me', { headers: owner });
+    expect(await updated.json()).toMatchObject({
+      workspacePlan: { plan: 'free', status: 'active' },
+    });
+  });
+
   test('starts Google OAuth with the Worker callback', async () => {
     const response = await post('/api/auth/sign-in/social', {});
     expect(response.status).toBe(200);

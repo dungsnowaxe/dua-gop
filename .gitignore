@@ -8,6 +8,7 @@ dist/
 .vinxi/
 
 # Generated files
+.local-tmp/
 apps/web/styled-system/
 playwright-report/
 test-results/

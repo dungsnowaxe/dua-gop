@@ -1,4 +1,5 @@
-import { MagicLinkEmailSchema } from '@duagop/shared';
+import { workspaceLimit, type CappedFeature } from '@duagop/core';
+import { MagicLinkEmailSchema, type WorkspaceSession } from '@duagop/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { createAuth } from './auth.ts';
@@ -83,14 +84,25 @@ authRoutes.post('/auth/sign-out', async (c) => {
   return settings.auth.handler(c.req.raw);
 });
 
+// Add each feature in the same slice that ships its create flow and enforces its cap.
+const liveCappedFeatures: readonly CappedFeature[] = [];
+
 authRoutes.get('/me', async (c) => {
   const settings = createAuth(c.env);
   if (!settings) return c.json({ error: 'auth_unavailable' }, 503);
   const session = await settings.auth.api.getSession({ headers: c.req.raw.headers });
   if (!session?.user.emailVerified) return c.json({ error: 'unauthorized' }, 401);
-  const accountId = await settings.ensureOwnerAccount(session.user);
-  return c.json({
-    accountId,
+  const owner = await settings.readOwnerPlan(session.user);
+  if (!owner) return c.json({ error: 'unauthorized' }, 401);
+  return c.json<WorkspaceSession>({
+    accountId: owner.accountId,
+    workspacePlan: {
+      ...owner.workspace,
+      limits: liveCappedFeatures.map((feature) => ({
+        feature,
+        max: workspaceLimit(owner.workspace, feature),
+      })),
+    },
     user: { id: session.user.id, name: session.user.name, email: session.user.email },
   });
 });
