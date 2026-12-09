@@ -111,6 +111,32 @@ test('confirmation uses the newest link after a same-document fragment change', 
   await expect(page.getByText(ownerEmail, { exact: true })).toBeVisible();
 });
 
+test('signed-in navigation never returns to the sign-in screen', async ({ page, worker }) => {
+  await page.goto(await requestSignInLink(page, worker, ownerEmail));
+  await page.getByRole('button', { name: 'Xác nhận đăng nhập' }).click();
+  await expect(page.getByRole('heading', { name: /^Chào / })).toBeVisible();
+
+  await page.evaluate(() => {
+    document.body.dataset.sawSignIn = 'false';
+    const observer = new MutationObserver(() => {
+      const text = document.body.innerText;
+      if (/Đang kiểm tra (phiên đăng nhập|gói workspace)|Gửi link đăng nhập/.test(text)) {
+        document.body.dataset.sawSignIn = 'true';
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+
+  await page.getByRole('link', { name: 'Các gói' }).click();
+  await expect(page.getByRole('heading', { name: 'Các gói', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Cài đặt' }).click();
+  await expect(page.getByText('Pro · được tặng', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Trang chủ' }).click();
+  await expect(page.getByRole('heading', { name: /^Chào / })).toBeVisible();
+  // Missing also fails: a full document reload discards the observation.
+  expect(await page.locator('body').getAttribute('data-saw-sign-in')).toBe('false');
+});
+
 test('a workspace tab rechecks the owner when it regains focus', async ({
   page,
   context,
