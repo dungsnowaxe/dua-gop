@@ -1,0 +1,253 @@
+import {
+  applyD1Migrations,
+  createExecutionContext,
+  env,
+  waitOnExecutionContext,
+} from 'cloudflare:test';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { app } from './app.ts';
+import type { Env } from './env.ts';
+
+const origin = 'https://duagop.test';
+const bootstrap = 'owner@example.test';
+const invited = 'invited@example.test';
+const plan = {
+  name: 'Nhạc',
+  amountMinor: 52000,
+  currency: 'VND',
+  intervalMonths: 1,
+  renewalAnchor: '2024-01-31',
+  paymentMethod: 'Thẻ Visa',
+};
+const bindings: Env = {
+  DB: env.DB,
+  BETTER_AUTH_URL: origin,
+  BETTER_AUTH_SECRET: 'test-only-for-local-workerd-0123456789',
+  BOOTSTRAP_OWNER_EMAIL: bootstrap,
+  RESEND_API_KEY: 'resend-fixture',
+  RESEND_FROM: 'login@example.test',
+};
+
+const unscopedStatements: string[] = [];
+const observedDB = new Proxy(env.DB, {
+  get(target, key) {
+    if (key === 'prepare')
+      return (sql: string) => {
+        const query = sql.replaceAll('"', '');
+        if (
+          /\bsubscription\b/i.test(query) &&
+          !/\bwhere\b[^;]*\baccount_id\s*=\s*\?/i.test(query)
+        ) {
+          unscopedStatements.push(sql);
+        }
+        return target.prepare(sql);
+      };
+    const value: unknown = Reflect.get(target, key);
+    return typeof value === 'function' ? value.bind(target) : value;
+  },
+});
+
+async function request(
+  path: string,
+  {
+    method = 'GET',
+    cookie = '',
+    body,
+    from = origin,
+  }: {
+    method?: string;
+    cookie?: string;
+    body?: object;
+    from?: string;
+  } = {},
+) {
+  const ctx = createExecutionContext();
+  const response = await app.fetch(
+    new Request(`${origin}/api${path}`, {
+      method,
+      headers: {
+        cookie,
+        origin: from,
+        'content-type': 'application/json',
+        'cf-connecting-ip': '192.0.2.12',
+      },
+      body: body && JSON.stringify(body),
+    }),
+    { ...bindings, DB: observedDB },
+    ctx,
+  );
+  await waitOnExecutionContext(ctx);
+  return response;
+}
+
+async function signIn(email: string) {
+  let token: string | null = null;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url !== 'https://api.resend.com/emails' || typeof init.body !== 'string') {
+      throw new Error('Unexpected test network request');
+    }
+    const mail: { text: string } = JSON.parse(init.body);
+    const link = new URL(mail.text.split('\n\n')[1] ?? '');
+    token = new URLSearchParams(link.hash.slice(1)).get('token');
+    return new Response(null, { status: 200 });
+  });
+  try {
+    expect(
+      (await request('/auth/sign-in/magic-link', { method: 'POST', body: { email } })).status,
+    ).toBe(200);
+    const response = await request('/auth/magic-link/confirm', { method: 'POST', body: { token } });
+    expect(response.status).toBe(204);
+    const cookie = response.headers
+      .getSetCookie()
+      .find((value) => value.includes('session_token'))
+      ?.split(';')[0];
+    if (!cookie) throw new Error('Expected a session cookie');
+    const profile = await request('/me', { cookie });
+    expect(profile.status).toBe(200);
+    const { accountId }: { accountId: string } = await profile.json();
+    return { cookie, accountId };
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}
+
+beforeEach(async () => {
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM account'),
+    env.DB.prepare('DELETE FROM auth_user'),
+    env.DB.prepare('DELETE FROM auth_verification'),
+    env.DB.prepare('DELETE FROM signup_invite'),
+    env.DB.prepare('DELETE FROM auth_rate_limit'),
+    env.DB.prepare('INSERT INTO signup_invite (email) VALUES (?)').bind(invited),
+  ]);
+});
+
+afterEach(() => {
+  expect(unscopedStatements.splice(0)).toEqual([]);
+});
+
+test('tenant business tables have a required, leading indexed account_id', async () => {
+  // Platform and identity tables do not store tenant business data.
+  const platformTables = [
+    'account',
+    'account_member',
+    'app_setting',
+    'signup_invite',
+    'd1_migrations',
+  ];
+  const { results } = await env.DB.prepare(
+    "SELECT name FROM sqlite_schema WHERE type = 'table'",
+  ).all<{ name: string }>();
+  const tables = results.filter(
+    ({ name }) => !/^(auth_|sqlite_|_cf_)/.test(name) && !platformTables.includes(name),
+  );
+  expect(tables).toContainEqual({ name: 'subscription' });
+  for (const { name } of tables) {
+    const column = await env.DB.prepare(
+      `SELECT "notnull" FROM pragma_table_info(?) WHERE name = 'account_id'`,
+    )
+      .bind(name)
+      .first('notnull');
+    expect(column, `${name}.account_id`).toBe(1);
+    const leadingIndex = await env.DB.prepare(`SELECT 1 AS found FROM pragma_index_list(?) AS idx
+      JOIN pragma_index_info(idx.name) AS col WHERE col.seqno = 0 AND col.name = 'account_id' AND idx.partial = 0`)
+      .bind(name)
+      .first('found');
+    expect(leadingIndex, `${name} account index`).toBe(1);
+  }
+});
+
+const add = (cookie: string) => request('/plans', { method: 'POST', cookie, body: plan });
+
+test('Free admits exactly 20 plans, even for concurrent creates and with another workspace in use', async () => {
+  const free = await signIn(invited);
+  const other = await signIn(bootstrap);
+  expect((await add(other.cookie)).status).toBe(201);
+  for (let i = 0; i < 19; i++) expect((await add(free.cookie)).status).toBe(201);
+  const contenders = await Promise.all([add(free.cookie), add(free.cookie)]);
+  expect(contenders.map(({ status }) => status).sort((a, b) => a - b)).toEqual([201, 409]);
+  expect(await contenders.find(({ status }) => status === 409)?.json()).toEqual({
+    error: 'plan_limit',
+    limit: 20,
+  });
+});
+
+test.each([
+  ['active', 201],
+  ['comped', 201],
+  ['past_due', 409],
+  ['canceled', 409],
+] as const)('allows or denies a 21st plan for Pro status %s', async (status, expected) => {
+  const pro = await signIn(bootstrap);
+  await env.DB.prepare('UPDATE account SET plan_status = ? WHERE id = ?')
+    .bind(status, pro.accountId)
+    .run();
+  for (let i = 0; i < 20; i++) expect((await add(pro.cookie)).status).toBe(201);
+  expect((await add(pro.cookie)).status).toBe(expected);
+});
+
+test('one owner can manage a personal plan; the other workspace cannot read or mutate it', async () => {
+  const a = await signIn(bootstrap);
+  const b = await signIn(invited);
+  expect((await request('/plans')).status).toBe(401);
+  expect((await request('/home')).status).toBe(401);
+  expect(
+    (await request('/plans', { ...a, method: 'POST', body: plan, from: 'https://other.test' }))
+      .status,
+  ).toBe(403);
+  expect(
+    (
+      await request('/plans', {
+        ...a,
+        method: 'POST',
+        body: { ...plan, renewalAnchor: '2025-02-29' },
+      })
+    ).status,
+  ).toBe(400);
+
+  const added = await request('/plans', {
+    ...a,
+    method: 'POST',
+    body: { ...plan, accountId: b.accountId },
+  });
+  expect(added.status).toBe(201);
+  const { id }: { id: string } = await added.json();
+  const path = `/plans/${id}`;
+  const updated = {
+    ...plan,
+    name: 'Video',
+    amountMinor: 1999,
+    currency: 'USD',
+    intervalMonths: 3,
+    renewalAnchor: '2025-02-28',
+    paymentMethod: 'PayPal',
+  };
+
+  const theirPlan = await request('/plans', {
+    ...b,
+    method: 'POST',
+    body: { ...plan, name: 'Gói khác' },
+  });
+  expect(theirPlan.status).toBe(201);
+  expect(await (await request('/plans', a)).json()).toEqual([{ id, ...plan }]);
+  expect(await (await request('/plans', b)).json()).toEqual([
+    { id: expect.any(String), ...plan, name: 'Gói khác' },
+  ]);
+  expect(await (await request('/home', b)).json()).toMatchObject({
+    totals: { VND: 52000, USD: 0 },
+    plans: [{ name: 'Gói khác' }],
+  });
+  expect(await (await request('/home', a)).json()).toMatchObject({
+    totals: { VND: 52000, USD: 0 },
+    plans: [{ id }],
+  });
+  expect((await request(path, b)).status).toBe(404);
+  expect((await request(path, { ...b, method: 'PUT', body: updated })).status).toBe(404);
+  expect((await request(path, { ...b, method: 'DELETE' })).status).toBe(404);
+  expect(await (await request(path, a)).json()).toEqual({ id, ...plan });
+  expect((await request(path, { ...a, method: 'PUT', body: updated })).status).toBe(200);
+  expect(await (await request(path, a)).json()).toEqual({ id, ...updated });
+  expect((await request(path, { ...a, method: 'DELETE' })).status).toBe(204);
+  expect((await request(path, a)).status).toBe(404);
+});

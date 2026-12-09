@@ -1,5 +1,5 @@
-import { expect, type Page } from '@playwright/test';
-import { invitedEmail, ownerEmail, test } from '../worker-fixture.ts';
+import { expect } from '@playwright/test';
+import { invitedEmail, ownerEmail, requestSignInLink, test } from '../worker-fixture.ts';
 
 test('eligible and unknown emails get the same sign-in instructions', async ({ page, worker }) => {
   await page.goto('/');
@@ -14,17 +14,6 @@ test('eligible and unknown emails get the same sign-in instructions', async ({ p
   await page.getByRole('button', { name: 'Gửi link đăng nhập' }).click();
   await expect(page.getByText(instructions, { exact: true })).toBeVisible();
 });
-
-async function signInLink(tab: Page, email: string, outbox: ReadonlyMap<string, string>) {
-  await tab.goto('/');
-  await tab.getByLabel('Email đăng nhập').fill(email);
-  await tab.getByRole('button', { name: 'Gửi link đăng nhập' }).click();
-  await expect(tab.getByRole('heading', { name: 'Xem hộp thư nhé' })).toBeVisible();
-  await expect.poll(() => outbox.get(email)).toContain('/signin/verify#token=');
-  const link = outbox.get(email);
-  if (!link) throw new Error('Email fixture did not receive a link');
-  return link;
-}
 
 test('confirmation opens the correct workspace and plan, and sign-out ends access', async ({
   page,
@@ -43,21 +32,21 @@ test('confirmation opens the correct workspace and plan, and sign-out ends acces
     deviceScaleFactor,
   });
   try {
-    const link = await signInLink(page, invitedEmail, worker.outbox);
+    const link = await requestSignInLink(page, worker, invitedEmail);
     await page.goto(link);
     await expect(page.getByRole('button', { name: 'Xác nhận đăng nhập' })).toBeVisible();
     expect((await page.request.get('/api/me')).status()).toBe(401);
     await page.reload();
     await page.getByRole('button', { name: 'Xác nhận đăng nhập' }).click();
     await expect(page).toHaveURL(`${worker.origin}/`);
-    await expect(page.getByRole('heading', { name: 'Không gian làm việc' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Chào / })).toBeVisible();
     await expect(page.getByText(invitedEmail, { exact: true })).toBeVisible();
     const invited = await page.request.get('/api/me');
     expect(invited.ok()).toBe(true);
     const workspace = (await invited.json()) as { accountId: string };
     expect(workspace.accountId).toBeTruthy();
 
-    await owner.goto(await signInLink(owner, ownerEmail, worker.outbox));
+    await owner.goto(await requestSignInLink(owner, worker, ownerEmail));
     await owner.getByRole('button', { name: 'Xác nhận đăng nhập' }).click();
     await expect(owner.getByText(ownerEmail, { exact: true })).toBeVisible();
     await expect(owner.getByText(invitedEmail, { exact: true })).toHaveCount(0);
@@ -108,8 +97,8 @@ test('confirmation uses the newest link after a same-document fragment change', 
   page,
   worker,
 }) => {
-  const first = await signInLink(page, invitedEmail, worker.outbox);
-  const latest = await signInLink(page, ownerEmail, worker.outbox);
+  const first = await requestSignInLink(page, worker, invitedEmail);
+  const latest = await requestSignInLink(page, worker, ownerEmail);
   await page.goto(first);
   const confirm = page.getByRole('button', { name: 'Xác nhận đăng nhập' });
   await expect(confirm).toBeVisible();
@@ -127,14 +116,14 @@ test('a workspace tab rechecks the owner when it regains focus', async ({
   context,
   worker,
 }) => {
-  await page.goto(await signInLink(page, invitedEmail, worker.outbox));
+  await page.goto(await requestSignInLink(page, worker, invitedEmail));
   await page.getByRole('button', { name: 'Xác nhận đăng nhập' }).click();
   await expect(page.getByText(invitedEmail, { exact: true })).toBeVisible();
 
   const otherTab = await context.newPage();
   await otherTab.goto('/');
   await otherTab.getByRole('button', { name: 'Đăng xuất' }).click();
-  await otherTab.goto(await signInLink(otherTab, ownerEmail, worker.outbox));
+  await otherTab.goto(await requestSignInLink(otherTab, worker, ownerEmail));
   await otherTab.getByRole('button', { name: 'Xác nhận đăng nhập' }).click();
   await expect(otherTab.getByText(ownerEmail, { exact: true })).toBeVisible();
 

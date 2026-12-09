@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test as base } from '@playwright/test';
+import { expect, test as base, type Page } from '@playwright/test';
 import { createTestHarness, experimental_readRawConfig, type TestHarnessOptions } from 'wrangler';
 
 const apiDir = fileURLToPath(new URL('../apps/api/', import.meta.url));
@@ -10,6 +10,17 @@ export const ownerEmail = 'owner@example.test';
 export const invitedEmail = 'invited@example.test';
 
 type LocalWorker = { origin: string; outbox: Map<string, string> };
+
+export async function requestSignInLink(page: Page, worker: LocalWorker, email: string) {
+  await page.goto('/');
+  await page.getByLabel('Email đăng nhập').fill(email);
+  await page.getByRole('button', { name: 'Gửi link đăng nhập' }).click();
+  await expect(page.getByRole('heading', { name: 'Xem hộp thư nhé' })).toBeVisible();
+  await expect.poll(() => worker.outbox.get(email)).toContain('/signin/verify#token=');
+  const link = worker.outbox.get(email);
+  if (!link) throw new Error('Email fixture did not receive a link');
+  return link;
+}
 
 export const test = base.extend<{ worker: LocalWorker }>({
   // Playwright requires fixture dependencies to use a destructuring pattern.
