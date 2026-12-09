@@ -21,7 +21,7 @@ function planLabel(plan: Plan) {
 }
 
 export default function Settings() {
-  const { session, workspace, retry } = useOwnerSession();
+  const { session, workspace, retry, busy, error, signOut } = useOwnerSession();
   const plan = () => workspace()?.workspacePlan;
 
   return (
@@ -48,6 +48,16 @@ export default function Settings() {
           <Match when={plan()}>
             {(current) => (
               <>
+                <section aria-labelledby="settings-account">
+                  <h2 id="settings-account">Tài khoản</h2>
+                  <p>{workspace()?.user.email}</p>
+                  <button class={secondaryButton} type="button" onClick={signOut} disabled={busy()}>
+                    {busy() ? 'Đang đăng xuất…' : 'Đăng xuất'}
+                  </button>
+                  <Show when={error()}>
+                    <p role="alert">{error()}</p>
+                  </Show>
+                </section>
                 <p>
                   Gói workspace: <strong>{planLabel(current())}</strong>
                 </p>

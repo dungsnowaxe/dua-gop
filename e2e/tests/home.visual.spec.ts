@@ -64,6 +64,10 @@ test('captures empty and populated Home at the wireframe widths', async ({
     nav.evaluate(bounds),
   ]);
   if (isMobile) {
+    const greeting = page.getByRole('heading', { name: /^Chào / });
+    // Mobile Home starts with the greeting, not a standalone bar for account actions.
+    expect((await greeting.evaluate(bounds)).top).toBeLessThan(48);
+    await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeHidden();
     expect(totalPosition.top).toBeLessThan(listPosition.top);
     expect(navPosition.top).toBeGreaterThan(844 / 2);
   } else {

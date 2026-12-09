@@ -223,6 +223,10 @@ export default function PlanWorkspace(props: {
   onSessionLost: () => void;
 }) {
   const navigate = useNavigate();
+  const greetingName = () => {
+    const { name, email } = props.session.user;
+    return name && name !== email ? name : email.split('@')[0] || 'bạn';
+  };
   const [snapshot, setSnapshot] = createSignal<HomeSnapshot>();
   const [loadFailed, setLoadFailed] = createSignal(false);
   const [dialog, setDialog] = createSignal<'add' | 'edit' | 'delete'>();
@@ -297,18 +301,28 @@ export default function PlanWorkspace(props: {
           Dưa Góp
         </a>
         <nav aria-label="Không gian làm việc">
-          <a href="/" aria-current={props.view === 'home' ? 'page' : undefined}>
-            <Icon name="home" />
-            Trang chủ
-          </a>
-          <a href="/plans" aria-current={props.view !== 'home' ? 'page' : undefined}>
-            <Icon name="plans" />
-            Các gói
-          </a>
-          <a href="/settings">
-            <Icon name="settings" />
-            Cài đặt
-          </a>
+          <div class="plan-tabs">
+            <a
+              href="/"
+              aria-label="Trang chủ"
+              aria-current={props.view === 'home' ? 'page' : undefined}
+            >
+              <Icon name="home" />
+              <span>Trang chủ</span>
+            </a>
+            <a
+              href="/plans"
+              aria-label="Các gói"
+              aria-current={props.view !== 'home' ? 'page' : undefined}
+            >
+              <Icon name="plans" />
+              <span>Các gói</span>
+            </a>
+            <a href="/settings" aria-label="Cài đặt">
+              <Icon name="settings" />
+              <span>Cài đặt</span>
+            </a>
+          </div>
           <button
             class={['plan-quick-add', secondary]}
             type="button"
@@ -379,11 +393,7 @@ export default function PlanWorkspace(props: {
                   <Match when={props.view !== 'detail'}>
                     <header class="plan-heading">
                       <div>
-                        <h1>
-                          {props.view === 'home'
-                            ? `Chào ${props.session.user.name || props.session.user.email}`
-                            : 'Các gói'}
-                        </h1>
+                        <h1>{props.view === 'home' ? `Chào ${greetingName()}` : 'Các gói'}</h1>
                         <Show when={props.view === 'home'}>
                           <p class="plan-muted">
                             Tháng {Number(data().month.slice(5))}/{data().month.slice(0, 4)}

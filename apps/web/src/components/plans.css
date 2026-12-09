@@ -71,17 +71,8 @@
   border-radius: 999px;
 }
 
-.plan-sidebar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-  align-items: center;
-  padding: 0.75rem 1rem;
-  border-bottom: 1px solid var(--line);
-}
 .plan-brand {
-  display: inline-flex;
+  display: none;
   align-items: center;
   gap: 0.5rem;
   font-weight: 820;
@@ -99,20 +90,37 @@
   inset: auto 0 0;
   display: flex;
   justify-content: center;
-  gap: 0.375rem;
+  align-items: center;
+  gap: 0.5rem;
   padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom, 0px));
-  background: var(--paper);
-  border-top: 1px solid var(--line);
+  pointer-events: none;
+}
+.plan-tabs {
+  display: flex;
+  justify-content: space-between;
+  flex: 1;
+  max-width: 22rem;
+  padding: 0.25rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  pointer-events: auto;
 }
 .plan-sidebar nav a {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
+  min-width: 2.75rem;
   min-height: 2.75rem;
+  justify-content: center;
   padding: 0.375rem 0.75rem;
   border-radius: 999px;
   font-size: 0.875rem;
   font-weight: 620;
+  white-space: nowrap;
+}
+.plan-sidebar nav a:not([aria-current]) span {
+  display: none;
 }
 .plan-sidebar nav a[aria-current] {
   background: var(--seed);
@@ -122,12 +130,11 @@
   width: 2.75rem;
   padding: 0;
   background: var(--surface);
+  pointer-events: auto;
 }
 .plan-account {
   min-width: 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  display: none;
   gap: 0.35rem 0.625rem;
 }
 .plan-account p {
@@ -448,14 +455,27 @@
     border-bottom: 0;
     padding: 1.25rem 1rem;
   }
+  .plan-brand {
+    display: inline-flex;
+  }
   .plan-sidebar nav {
     position: static;
-    flex-direction: column;
-    border: 0;
+    display: block;
     padding: 0;
   }
+  .plan-tabs {
+    flex-direction: column;
+    gap: 0.375rem;
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
   .plan-sidebar nav a {
+    justify-content: start;
     padding-inline: 0.75rem;
+  }
+  .plan-sidebar nav a:not([aria-current]) span {
+    display: inline;
   }
   .plan-sidebar nav .plan-quick-add {
     display: none;
