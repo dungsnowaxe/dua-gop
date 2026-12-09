@@ -383,8 +383,8 @@ export default function PlanWorkspace(props: {
           <img src="/bat-dua.svg" alt="" width="32" height="32" />
           Dưa Góp
         </a>
-        <nav aria-label="Không gian làm việc">
-          <div class="plan-tabs">
+        <div class="plan-dock">
+          <nav class="plan-tabs" aria-label="Không gian làm việc">
             <a
               href="/"
               aria-label="Trang chủ"
@@ -405,7 +405,7 @@ export default function PlanWorkspace(props: {
               <Icon name="settings" />
               <span>Cài đặt</span>
             </a>
-          </div>
+          </nav>
           <button
             class={['plan-quick-add', secondary]}
             type="button"
@@ -415,7 +415,7 @@ export default function PlanWorkspace(props: {
           >
             <Icon name="add" />
           </button>
-        </nav>
+        </div>
         <a class="plan-account" href="/settings" aria-label="Tài khoản">
           <span class="plan-account-avatar" aria-hidden="true">
             {Array.from(greetingName())[0]?.toLocaleUpperCase('vi-VN')}

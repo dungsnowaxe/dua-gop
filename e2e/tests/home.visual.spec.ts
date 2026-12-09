@@ -100,7 +100,20 @@ test('captures empty and populated Home at the wireframe widths', async ({
     expect(Math.abs(totalPosition.top - collectionsPosition.top)).toBeLessThan(2);
     expect(totalPosition.left).toBeLessThan(collectionsPosition.left);
     expect(collectionsPosition.top).toBeLessThan(listPosition.top);
-    expect(navPosition.top).toBeGreaterThan(844 / 2);
+    const add = page.getByRole('button', { name: 'Thêm gói', exact: true });
+    const circle = await add.evaluate((el) => el.getBoundingClientRect().toJSON());
+    expect(circle.left).toBeGreaterThan(navPosition.left + navPosition.width);
+    expect(circle.height).toBe(circle.width);
+    expect(844 - circle.bottom).toBeGreaterThanOrEqual(8);
+    expect(844 - circle.bottom).toBeLessThan(32);
+    for (const name of ['Trang chủ', 'Các gói', 'Cài đặt']) {
+      await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+      await expect(nav.getByText(name, { exact: true })).toBeHidden();
+    }
+    await page.evaluate(() => window.scrollBy(0, 350));
+    expect((await nav.evaluate(bounds)).top).toBe(navPosition.top);
+    await nav.getByRole('link', { name: 'Các gói' }).click();
+    await expect(nav.getByRole('link', { name: 'Các gói' })).toHaveAttribute('aria-current', 'page');
   } else {
     expect(navPosition.left).toBeLessThan(listPosition.left);
     expect(totalPosition.left).toBeGreaterThan(listPosition.left);
