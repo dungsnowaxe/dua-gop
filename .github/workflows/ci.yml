@@ -43,3 +43,11 @@ jobs:
 
       - name: Run Playwright E2E tests
         run: pnpm test:e2e
+
+      - name: Upload wireframe review screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: wireframe-review
+          path: e2e/test-results/**/wireframe-*.png
+          if-no-files-found: ignore

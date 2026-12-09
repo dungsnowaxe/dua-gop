@@ -12,6 +12,19 @@ and synthetic bindings. Email is captured at the outbound transport, and the
 Google handoff and declined callback are tested without contacting Google. No
 local credentials or deployment are needed.
 
+## Review Home on mobile and desktop
+
+Install Chromium once (`pnpm --filter @duagop/e2e exec playwright install chromium`),
+then run `pnpm test:visual`. It rebuilds the app, starts the local Worker with
+fresh D1, signs in through the test inbox, and captures empty and populated Home
+at 390 × 844 and 1440 × 900. Open `e2e/test-results/**/wireframe-*.png` (or the
+`wireframe-review` CI artifact) and compare them with the [mobile](docs/mobile-draft-design.png)
+and [desktop](docs/desktop-draft-design.png) drafts.
+
+The test checks layout ordering and horizontal fit. It intentionally does not
+turn today’s screenshots into approved pixel baselines or populate features that
+haven’t shipped. Inspect both captures before marking visual work complete.
+
 ## Verify PWA installation
 
 The desktop and mobile Chromium E2E projects check installability and offline
