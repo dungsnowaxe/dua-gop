@@ -1,12 +1,13 @@
 import { effectivePlan } from '@duagop/core';
-import { WorkspaceSessionSchema, type WorkspaceSession } from '@duagop/shared';
+import type { WorkspaceSession } from '@duagop/shared';
 import { Title } from '@solidjs/meta';
-import { createSignal, For, Match, onSettled, Show, Switch } from 'solid-js';
+import { For, Match, Show, Switch } from 'solid-js';
 import { authUnavailable } from '../auth-api';
-import AuthLayout, { primaryButton, secondaryButton } from '../components/AuthLayout';
+import { primaryButton, secondaryButton } from '../components/AuthLayout';
+import { useOwnerSession } from '../owner-session';
+import '../components/plans.css';
 
 type Plan = WorkspaceSession['workspacePlan'];
-type State = 'loading' | 'signed-out' | 'unavailable' | Plan;
 
 const limitLabels = {
   plans: 'Gói',
@@ -20,56 +21,27 @@ function planLabel(plan: Plan) {
 }
 
 export default function Settings() {
-  const [state, setState] = createSignal<State>('loading');
-  const controller = new AbortController();
-  const plan = () => {
-    const current = state();
-    return typeof current === 'object' ? current : undefined;
-  };
-
-  async function loadPlan() {
-    setState('loading');
-    try {
-      const response = await fetch('/api/me', { signal: controller.signal, cache: 'no-store' });
-      if (response.status === 401) setState('signed-out');
-      else if (response.ok)
-        setState(WorkspaceSessionSchema.parse(await response.json()).workspacePlan);
-      else setState('unavailable');
-    } catch {
-      if (!controller.signal.aborted) setState('unavailable');
-    }
-  }
-
-  onSettled(() => {
-    void loadPlan();
-    const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) void loadPlan();
-    };
-    window.addEventListener('pageshow', restore);
-    return () => {
-      controller.abort();
-      window.removeEventListener('pageshow', restore);
-    };
-  });
+  const { session, workspace, retry } = useOwnerSession();
+  const plan = () => workspace()?.workspacePlan;
 
   return (
-    <AuthLayout>
+    <main class="plan-main">
       <Title>Cài đặt · Dưa Góp</Title>
-      <div class="auth-actions">
-        <h2>Cài đặt</h2>
+      <div class="plan-card plan-pad">
+        <h1>Cài đặt</h1>
         <Switch>
-          <Match when={state() === 'loading'}>
-            <p role="status">Đang kiểm tra gói workspace…</p>
+          <Match when={session() === 'loading'}>
+            <p role="status">Đang tải cài đặt…</p>
           </Match>
-          <Match when={state() === 'signed-out'}>
+          <Match when={session() === 'signed-out'}>
             <p>Đăng nhập để xem gói workspace của bạn.</p>
             <a class={primaryButton} href="/signin">
               Đăng nhập
             </a>
           </Match>
-          <Match when={state() === 'unavailable'}>
+          <Match when={session() === 'unavailable'}>
             <p role="alert">{authUnavailable}</p>
-            <button class={primaryButton} type="button" onClick={() => void loadPlan()}>
+            <button class={primaryButton} type="button" onClick={retry}>
               Thử lại
             </button>
           </Match>
@@ -99,6 +71,6 @@ export default function Settings() {
           Trang chủ
         </a>
       </div>
-    </AuthLayout>
+    </main>
   );
 }

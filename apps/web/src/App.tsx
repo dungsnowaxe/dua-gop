@@ -1,5 +1,6 @@
 import { Title } from '@solidjs/meta';
 import { Loading } from 'solid-js';
+import { OwnerSessionProvider } from './owner-session';
 import { Router } from './router';
 import './index.css';
 
@@ -9,7 +10,9 @@ export default function App() {
       {(props) => (
         <>
           <Title>Dưa Góp</Title>
-          <Loading fallback={<main>Đang tải…</main>}>{props.children}</Loading>
+          <OwnerSessionProvider>
+            <Loading fallback={<main>Đang tải…</main>}>{props.children}</Loading>
+          </OwnerSessionProvider>
         </>
       )}
     </Router>
