@@ -105,3 +105,17 @@ Also:
   in the repository.
 
 <!-- END solid-2.0-primer -->
+
+## Agent skills
+
+### Issue tracker
+
+Use GitHub Issues in `dungsnowaxe/dua-gop` to track work. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use the five default triage labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This repo has a single domain context. Read `docs/agents/domain.md` before exploring domain code.
