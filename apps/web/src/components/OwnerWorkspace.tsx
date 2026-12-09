@@ -9,7 +9,7 @@ export default function OwnerWorkspace(props: {
   view: 'home' | 'list' | 'detail';
   planId?: string;
 }) {
-  const { session, workspace, busy, error, retry, sessionLost, signOut } = useOwnerSession();
+  const { session, workspace, retry, sessionLost } = useOwnerSession();
 
   return (
     <Switch>
@@ -36,9 +36,6 @@ export default function OwnerWorkspace(props: {
               session={current()}
               view={props.view}
               planId={props.planId}
-              signingOut={busy()}
-              authError={error()}
-              onSignOut={signOut}
               onSessionLost={sessionLost}
             />
           </Show>

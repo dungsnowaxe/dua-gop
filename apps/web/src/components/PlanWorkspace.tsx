@@ -12,13 +12,9 @@ import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from 's
 import { PlanDeletion, PlanEditor, primary, secondary } from './PlanDialog';
 import './plans.css';
 
-const usd = new Intl.NumberFormat('vi-VN', {
-  style: 'currency',
-  currency: 'USD',
-  currencyDisplay: 'narrowSymbol',
-});
+const usd = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 const money = (amount: number, currency: Plan['currency']) =>
-  currency === 'VND' ? formatVnd(amount) : usd.format(amount / 100);
+  currency === 'VND' ? formatVnd(amount) : `$${usd.format(amount / 100)}`;
 const cadenceLabel = (months: number) =>
   months === 1 ? 'Hàng tháng' : months === 12 ? 'Hàng năm' : `Mỗi ${months} tháng`;
 const planHref = (id: string) => `/plans/${id}`;
@@ -35,7 +31,9 @@ const iconPaths = {
   add: 'M12 5v14M5 12h14',
   back: 'm15 18-6-6 6-6',
   options: 'M5 12h.01M12 12h.01M19 12h.01',
-  settings: 'M4 7h5m4 0h7M4 17h9m4 0h3M9 4v6m8 4v6',
+  settings:
+    'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM9 3h6l.75 2.6 2.55.7 2.2 3.8-1.8 1.9 1.8 1.9-2.2 3.8-2.55.7L15 21H9l-.75-2.6-2.55-.7-2.2-3.8L5.3 12 3.5 10.1l2.2-3.8 2.55-.7L9 3Z',
+  ledger: 'M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 14h15M8 7h7m-7 4h5',
 };
 
 function Icon(props: { name: keyof typeof iconPaths }) {
@@ -70,21 +68,65 @@ function EmptyPlans(props: { onAdd: () => void }) {
   );
 }
 
-function PlanList(props: { plans: Plan[] }) {
+const planMarks = [
+  { match: /^netflix\b/i, letters: 'N', tone: 'noir' },
+  { match: /^icloud\b/i, letters: 'i', tone: 'sky' },
+  { match: /^spotify\b/i, letters: 'S', tone: 'lime' },
+  { match: /^youtube\b/i, letters: 'Y', tone: 'red' },
+  { match: /^chatgpt\b/i, letters: 'C', tone: 'jade' },
+  { match: /^cursor\b/i, letters: 'Cu', tone: 'stone' },
+];
+
+function PlanMark(props: { name: string; compact?: boolean }) {
+  const brand = () => planMarks.find(({ match }) => match.test(props.name));
+  return (
+    <span
+      class={['plan-initial', { 'plan-initial-compact': props.compact }]}
+      data-tone={brand()?.tone}
+      aria-hidden="true"
+    >
+      {brand()?.letters ?? Array.from(props.name)[0]?.toLocaleUpperCase('vi-VN')}
+    </span>
+  );
+}
+
+function nextRenewal(plan: Plan, today: string) {
+  if (plan.renewalAnchor >= today) return plan.renewalAnchor;
+  return providerRenewals(plan, today, daysAfter(today, plan.intervalMonths * 31 + 1))[0];
+}
+
+function PlanList(props: { plans: Plan[]; today: string }) {
   return (
     <ul class="plan-card plan-rows">
       <For each={props.plans}>
         {(plan) => (
           <li>
-            <a class="plan-row" href={planHref(plan.id)} aria-label={plan.name}>
-              <span class="plan-initial" aria-hidden="true">
-                {Array.from(plan.name)[0]?.toLocaleUpperCase('vi-VN')}
-              </span>
+            <a
+              class="plan-row"
+              href={planHref(plan.id)}
+              aria-label={plan.name}
+              aria-describedby={`plan-${plan.id}-timing plan-${plan.id}-price`}
+            >
+              <PlanMark name={plan.name} />
               <span class="plan-row-title">
                 <strong>{plan.name}</strong>
-                <small>{cadenceLabel(plan.intervalMonths)} · Cá nhân</small>
+                <small id={`plan-${plan.id}-timing`}>
+                  <Show
+                    when={nextRenewal(plan, props.today)}
+                    fallback={cadenceLabel(plan.intervalMonths)}
+                  >
+                    {(date) => (
+                      <>
+                        Gia hạn <time datetime={date()}>{formatCivilDate(date()).slice(0, 5)}</time>
+                      </>
+                    )}
+                  </Show>
+                  {' · Của riêng'}
+                </small>
               </span>
-              <b class="plan-money">{money(plan.amountMinor, plan.currency)}</b>
+              <b id={`plan-${plan.id}-price`} class="plan-money">
+                {money(plan.amountMinor, plan.currency)}
+              </b>
             </a>
           </li>
         )}
@@ -94,6 +136,14 @@ function PlanList(props: { plans: Plan[] }) {
 }
 
 function HomePlans(props: { snapshot: HomeSnapshot; onAdd: () => void }) {
+  // The preview emphasizes larger charges without ranking VND against USD.
+  const featuredPlans = createMemo(() =>
+    props.snapshot.plans
+      .toSorted((a, b) =>
+        a.currency === b.currency ? b.amountMinor - a.amountMinor : a.currency === 'VND' ? -1 : 1,
+      )
+      .slice(0, 6),
+  );
   const upcoming = createMemo(() => {
     const { plans, today } = props.snapshot;
     const end = daysAfter(today, 30);
@@ -104,46 +154,82 @@ function HomePlans(props: { snapshot: HomeSnapshot; onAdd: () => void }) {
   return (
     <Show when={props.snapshot.plans.length} fallback={<EmptyPlans onAdd={props.onAdd} />}>
       <div class="plan-dashboard">
-        <section class="plan-home-list" aria-labelledby="home-plans">
-          <div class="plan-section-heading">
-            <h2 id="home-plans">Các gói</h2>
-            <a href="/plans">Xem tất cả</a>
+        <div class="plan-home-primary">
+          <div class="plan-home-status">
+            <Icon name="ledger" />
+            <p>Chưa theo dõi khoản góp.</p>
           </div>
-          <PlanList plans={props.snapshot.plans.slice(0, 6)} />
-        </section>
-        <section class="plan-card plan-total" aria-labelledby="provider-total">
-          <h2 id="provider-total">Tháng này mình trả</h2>
-          <p class="plan-muted">Dự kiến trả nhà cung cấp</p>
-          <dl>
-            <div>
-              <dt>VND</dt>
-              <dd>{money(props.snapshot.totals.VND, 'VND')}</dd>
+          <section class="plan-home-list" aria-labelledby="home-plans">
+            <div class="plan-section-heading">
+              <h2 id="home-plans">Các gói</h2>
+              <a href="/plans">Xem hết</a>
             </div>
-            <div>
-              <dt>USD</dt>
-              <dd>{money(props.snapshot.totals.USD, 'USD')}</dd>
-            </div>
-          </dl>
-        </section>
-        <section class="plan-upcoming">
-          <h2>30 ngày tới</h2>
-          <Show
-            when={upcoming().length}
-            fallback={<p class="plan-card plan-pad plan-muted">Không có gói đến hạn gia hạn.</p>}
-          >
-            <ul class="plan-card plan-rows">
-              <For each={upcoming()}>
-                {({ plan, date }) => (
-                  <li class="plan-row plan-charge">
-                    <time datetime={date}>{formatCivilDate(date).slice(0, 5)}</time>
-                    <a href={planHref(plan.id)}>{plan.name}</a>
-                    <b class="plan-money">{money(plan.amountMinor, plan.currency)}</b>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
-        </section>
+            <PlanList plans={featuredPlans()} today={props.snapshot.today} />
+          </section>
+        </div>
+        <div class="plan-home-secondary">
+          <div class="plan-card plan-totals">
+            <section class="plan-metric" aria-labelledby="provider-total">
+              <h2 id="provider-total">Tháng này mình trả</h2>
+              <Show
+                when={props.snapshot.totals.VND || !props.snapshot.totals.USD}
+                fallback={
+                  <p class="plan-metric-value">{money(props.snapshot.totals.USD, 'USD')}</p>
+                }
+              >
+                <p class="plan-metric-value">{money(props.snapshot.totals.VND, 'VND')}</p>
+                <Show when={props.snapshot.totals.USD}>
+                  <p class="plan-metric-sub plan-money">
+                    + {money(props.snapshot.totals.USD, 'USD')}
+                  </p>
+                </Show>
+              </Show>
+            </section>
+            <section class="plan-metric" aria-labelledby="collection-total">
+              <h2 id="collection-total">Còn phải thu</h2>
+              <p class="plan-metric-value" aria-hidden="true">
+                —
+              </p>
+              <p class="plan-metric-sub">Chưa có sổ góp</p>
+            </section>
+          </div>
+          <section class="plan-upcoming" aria-labelledby="upcoming-plans">
+            <h2 id="upcoming-plans">30 ngày tới</h2>
+            <Show
+              when={upcoming().length}
+              fallback={<p class="plan-card plan-pad plan-muted">Không có gói đến hạn gia hạn.</p>}
+            >
+              <ul class="plan-card plan-rows">
+                <For each={upcoming()}>
+                  {({ plan, date }) => (
+                    <li>
+                      <a
+                        class="plan-row plan-charge"
+                        href={planHref(plan.id)}
+                        aria-label={plan.name}
+                        aria-describedby={`due-${plan.id}-${date} cost-${plan.id}-${date}`}
+                      >
+                        <time id={`due-${plan.id}-${date}`} datetime={date}>
+                          {formatCivilDate(date).slice(0, 5)}
+                        </time>
+                        <span class="plan-row-title">
+                          <span class="plan-agenda-title">
+                            <PlanMark name={plan.name} compact />
+                            <strong>{plan.name}</strong>
+                          </span>
+                          <small>Gia hạn</small>
+                        </span>
+                        <b id={`cost-${plan.id}-${date}`} class="plan-money">
+                          {money(plan.amountMinor, plan.currency)}
+                        </b>
+                      </a>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Show>
+          </section>
+        </div>
       </div>
     </Show>
   );
@@ -217,9 +303,6 @@ export default function PlanWorkspace(props: {
   session: WorkspaceSession;
   view: 'home' | 'list' | 'detail';
   planId?: string;
-  signingOut: boolean;
-  authError: string;
-  onSignOut: () => void;
   onSessionLost: () => void;
 }) {
   const navigate = useNavigate();
@@ -333,24 +416,17 @@ export default function PlanWorkspace(props: {
             <Icon name="add" />
           </button>
         </nav>
-        <div class="plan-account">
-          <p class="plan-muted">{props.session.user.email}</p>
-          <button
-            type="button"
-            class={secondary}
-            disabled={props.signingOut}
-            onClick={() => props.onSignOut()}
-          >
-            {props.signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
-          </button>
-          <Show when={props.authError}>
-            <p class="plan-error" role="alert">
-              {props.authError}
-            </p>
-          </Show>
-        </div>
+        <a class="plan-account" href="/settings" aria-label="Tài khoản">
+          <span class="plan-account-avatar" aria-hidden="true">
+            {Array.from(greetingName())[0]?.toLocaleUpperCase('vi-VN')}
+          </span>
+          <span class="plan-account-label">
+            <strong>{greetingName()}</strong>
+            <small>{props.session.user.email}</small>
+          </span>
+        </a>
       </aside>
-      <main class="plan-main">
+      <main class={['plan-main', { 'plan-main-home': props.view === 'home' }]}>
         <Switch>
           <Match when={loadFailed()}>
             <div class="plan-card plan-pad">
@@ -415,7 +491,7 @@ export default function PlanWorkspace(props: {
                       when={props.view === 'home'}
                       fallback={
                         <Show when={data().plans.length} fallback={<EmptyPlans onAdd={add} />}>
-                          <PlanList plans={data().plans} />
+                          <PlanList plans={data().plans} today={data().today} />
                         </Show>
                       }
                     >
