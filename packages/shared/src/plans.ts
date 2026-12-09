@@ -15,13 +15,40 @@ export const PlanInputSchema = z.object({
   paymentMethod: z.string().trim().min(1).max(100),
 });
 
+export const ContactInputSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+});
+
+export const ContactSchema = ContactInputSchema.extend({ id: z.uuid() });
+
+// A plan someone else hosts: expected dues only, no outgoing ledger.
+export const JoinedPlanInputSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  amountMinor: minorUnits.max(maxPlanAmountMinor),
+  currency,
+  intervalMonths: z.number().int().min(1).max(maxPlanIntervalMonths),
+  dueAnchor: civilDate,
+  recipientContactId: z.uuid(),
+});
+
+export const JoinedPlanSchema = JoinedPlanInputSchema.extend({
+  id: z.uuid(),
+  recipient: ContactSchema,
+});
+
 export const PlanSchema = PlanInputSchema.extend({ id: z.uuid() });
 export const HomeSchema = z.object({
   today: civilDate,
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
   totals: z.object({ VND: minorUnits, USD: minorUnits }),
   plans: z.array(PlanSchema),
+  joinedPlans: z.array(JoinedPlanSchema),
 });
+
+export type ContactInput = z.infer<typeof ContactInputSchema>;
+export type Contact = z.infer<typeof ContactSchema>;
+export type JoinedPlanInput = z.infer<typeof JoinedPlanInputSchema>;
+export type JoinedPlan = z.infer<typeof JoinedPlanSchema>;
 
 export type PlanInput = z.infer<typeof PlanInputSchema>;
 export type Plan = z.infer<typeof PlanSchema>;

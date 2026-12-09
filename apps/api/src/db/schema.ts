@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  foreignKey,
   index,
   integer,
   primaryKey,
@@ -70,6 +71,54 @@ export const accountMember = sqliteTable(
     uniqueIndex('account_member_one_owner_idx')
       .on(t.accountId)
       .where(sql`${t.role} = 'owner'`),
+  ],
+);
+
+// A person in the workspace's contact book, reusable across plans (#6).
+export const contact = sqliteTable(
+  'contact',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => account.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+  },
+  (t) => [
+    index('contact_account_idx').on(t.accountId),
+    uniqueIndex('contact_account_id_idx').on(t.accountId, t.id),
+    check('contact_name_check', sql`${t.name} <> ''`),
+  ],
+);
+
+// A plan someone else hosts: the owner's expected share and due schedule,
+// kept separate from `subscription`. No ledger of money sent (#5 out of scope).
+export const joinedPlan = sqliteTable(
+  'joined_plan',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => account.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    amountMinor: integer('amount_minor').notNull(),
+    currency: text('currency', { enum: ['VND', 'USD'] }).notNull(),
+    intervalMonths: integer('interval_months').notNull(),
+    dueAnchor: text('due_anchor').notNull(),
+    recipientContactId: text('recipient_contact_id').notNull(),
+  },
+  (t) => [
+    index('joined_plan_account_idx').on(t.accountId),
+    index('joined_plan_recipient_idx').on(t.recipientContactId),
+    check('joined_plan_currency_check', sql`${t.currency} IN ('VND', 'USD')`),
+    check('joined_plan_amount_check', sql`${t.amountMinor} >= 0`),
+    check('joined_plan_interval_check', sql`${t.intervalMonths} >= 1`),
+    // The recipient must belong to the same workspace, enforced by the
+    // database, not just by query scoping.
+    foreignKey({
+      columns: [t.accountId, t.recipientContactId],
+      foreignColumns: [contact.accountId, contact.id],
+    }),
   ],
 );
 

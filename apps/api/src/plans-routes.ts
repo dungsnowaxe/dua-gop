@@ -2,14 +2,32 @@ import { providerMonth, workspaceLimit } from '@duagop/core';
 import { PlanInputSchema } from '@duagop/shared';
 import { Hono } from 'hono';
 import { requireOwner, type OwnerEnv } from './account-scope.ts';
+import { joinedPlansRepo } from './joined-plans-repo.ts';
 import { plansRepo } from './plans-repo.ts';
 
 export const plansRoutes = new Hono<OwnerEnv>();
 
 plansRoutes.get('/home', requireOwner, async (c) => {
   const scope = c.get('accountScope');
-  const plans = await plansRepo(c.env.DB, scope).list();
-  return c.json({ ...providerMonth(plans, new Date(), scope.timezone), plans });
+  const [plans, joinedPlans] = await Promise.all([
+    plansRepo(c.env.DB, scope).list(),
+    joinedPlansRepo(c.env.DB, scope).list(),
+  ]);
+  const now = new Date();
+  // Expected dues use the same clamped civil-date recurrence as provider
+  // renewals, summed per currency without conversion.
+  const hosted = providerMonth(plans, now, scope.timezone);
+  const dues = providerMonth(
+    joinedPlans.map(({ dueAnchor, ...plan }) => ({ ...plan, renewalAnchor: dueAnchor })),
+    now,
+    scope.timezone,
+  );
+  return c.json({
+    ...hosted,
+    totals: { VND: hosted.totals.VND + dues.totals.VND, USD: hosted.totals.USD + dues.totals.USD },
+    plans,
+    joinedPlans,
+  });
 });
 
 plansRoutes.get('/plans', requireOwner, async (c) => {

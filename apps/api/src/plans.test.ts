@@ -35,7 +35,7 @@ const observedDB = new Proxy(env.DB, {
       return (sql: string) => {
         const query = sql.replaceAll('"', '');
         if (
-          /\bsubscription\b/i.test(query) &&
+          /\b(subscription|joined_plan|contact)\b/i.test(query) &&
           !/\bwhere\b[^;]*\baccount_id\s*=\s*\?/i.test(query)
         ) {
           unscopedStatements.push(sql);
@@ -250,4 +250,151 @@ test('one owner can manage a personal plan; the other workspace cannot read or m
   expect(await (await request(path, a)).json()).toEqual({ id, ...updated });
   expect((await request(path, { ...a, method: 'DELETE' })).status).toBe(204);
   expect((await request(path, a)).status).toBe(404);
+});
+
+const contact = { name: 'Chị Lan' };
+const joined = {
+  name: 'Netflix nhà chị Lan',
+  amountMinor: 52000,
+  currency: 'VND' as const,
+  intervalMonths: 1,
+  dueAnchor: '2024-01-31',
+  recipientContactId: '',
+};
+
+const addContact = (cookie: string, name = contact.name) =>
+  request('/contacts', { method: 'POST', cookie, body: { name } });
+
+async function addJoined(cookie: string, body: object, recipientId: string) {
+  return request('/joined-plans', {
+    method: 'POST',
+    cookie,
+    body: { ...body, recipientContactId: recipientId },
+  });
+}
+
+test('Free admits exactly 30 contacts per workspace, kept private from other tenants', async () => {
+  const free = await signIn(invited);
+  const other = await signIn(bootstrap);
+  expect((await addContact(other.cookie)).status).toBe(201);
+  for (let i = 0; i < 29; i++) expect((await addContact(free.cookie, `Bạn ${i}`)).status).toBe(201);
+  const contenders = await Promise.all([addContact(free.cookie), addContact(free.cookie)]);
+  expect(contenders.map(({ status }) => status).sort((a, b) => a - b)).toEqual([201, 409]);
+  expect(await contenders.find(({ status }) => status === 409)?.json()).toEqual({
+    error: 'contact_limit',
+    limit: 30,
+  });
+  expect((await addContact(free.cookie)).status).toBe(409);
+  expect(await (await request('/contacts', free)).json()).toHaveLength(30);
+  expect(await (await request('/contacts', other)).json()).toEqual([
+    { id: expect.any(String), name: 'Chị Lan' },
+  ]);
+  expect((await addContact(free.cookie, '   ')).status).toBe(400);
+  // At the contact cap, an existing recipient can still be selected: the cap
+  // blocks new contacts, not joined plans that reuse them.
+  const contacts = (await (await request('/contacts', free)).json()) as { id: string }[];
+  const recipientId = contacts[0]?.id;
+  expect(recipientId).toBeDefined();
+  expect((await addJoined(free.cookie, joined, recipientId!)).status).toBe(201);
+});
+
+test('comped Pro workspaces are not capped on contacts', async () => {
+  const pro = await signIn(bootstrap);
+  await env.DB.prepare('UPDATE account SET plan = ?, plan_status = ? WHERE id = ?')
+    .bind('pro', 'comped', pro.accountId)
+    .run();
+  for (let i = 0; i < 31; i++) expect((await addContact(pro.cookie, `Bạn ${i}`)).status).toBe(201);
+});
+
+test('joined plans keep a scoped recipient and show expected dues on Home by currency', async () => {
+  const a = await signIn(bootstrap);
+  const b = await signIn(invited);
+  const recipient = await addContact(a.cookie);
+  expect(recipient.status).toBe(201);
+  const { id: recipientId }: { id: string } = await recipient.json();
+  const theirs = await addJoined(b.cookie, joined, recipientId);
+  expect(theirs.status).toBe(404);
+  expect(await theirs.json()).toEqual({ error: 'recipient_not_found' });
+
+  expect((await addJoined(a.cookie, { ...joined, intervalMonths: 0 }, recipientId)).status).toBe(
+    400,
+  );
+  const created = await addJoined(a.cookie, joined, recipientId);
+  expect(created.status).toBe(201);
+  const createdPlan = (await created.json()) as { id: string } & Record<string, unknown>;
+  const { id: planId } = createdPlan;
+  expect(createdPlan).toEqual({
+    ...joined,
+    recipientContactId: recipientId,
+    id: planId,
+    recipient: { id: recipientId, name: 'Chị Lan' },
+  });
+  const path = `/joined-plans/${planId}`;
+  expect(await (await request('/joined-plans', a)).json()).toEqual([
+    {
+      id: planId,
+      ...joined,
+      recipientContactId: recipientId,
+      recipient: { id: recipientId, name: 'Chị Lan' },
+    },
+  ]);
+  expect(await (await request('/joined-plans', b)).json()).toEqual([]);
+  expect(await (await request(path, b)).json()).toEqual({ error: 'joined_plan_not_found' });
+  expect(await (await request('/home', b)).json()).toMatchObject({
+    totals: { VND: 0, USD: 0 },
+    joinedPlans: [],
+  });
+
+  const usd = await addJoined(
+    a.cookie,
+    {
+      ...joined,
+      name: 'Plex',
+      currency: 'USD',
+      amountMinor: 1999,
+      intervalMonths: 1,
+      dueAnchor: '2024-01-15',
+    },
+    recipientId,
+  );
+  expect(usd.status).toBe(201);
+  const home = await request('/home', a);
+  expect(await home.json()).toMatchObject({
+    totals: { VND: 52000, USD: 1999 },
+    plans: [],
+    joinedPlans: [
+      { id: planId, name: 'Netflix nhà chị Lan', recipient: { name: 'Chị Lan' } },
+      { name: 'Plex', recipient: { name: 'Chị Lan' } },
+    ],
+  });
+
+  const updated = {
+    ...joined,
+    name: 'Netflix nhóm chị Lan',
+    amountMinor: 60000,
+    intervalMonths: 3,
+    dueAnchor: '2024-02-28',
+    recipientContactId: recipientId,
+  };
+  expect((await request(path, { ...b, method: 'PUT', body: updated })).status).toBe(404);
+  expect((await request(path, { ...a, method: 'PUT', body: updated })).status).toBe(200);
+  expect(await (await request(path, a)).json()).toMatchObject(updated);
+  expect((await request(path, { ...b, method: 'DELETE' })).status).toBe(404);
+  expect((await request(path, { ...a, method: 'DELETE' })).status).toBe(204);
+  expect((await request(path, a)).status).toBe(404);
+});
+
+test('joined plans share the Free 20-plan cap with hosted plans, without a contact cap', async () => {
+  const free = await signIn(invited);
+  for (let i = 0; i < 10; i++) expect((await add(free.cookie)).status).toBe(201);
+  const { id: recipientId }: { id: string } = await (await addContact(free.cookie)).json();
+  for (let i = 0; i < 10; i++) {
+    expect(
+      (await addJoined(free.cookie, { ...joined, name: `Gói góp ${i}` }, recipientId)).status,
+    ).toBe(201);
+  }
+  const blocked = await addJoined(free.cookie, joined, recipientId);
+  expect(blocked.status).toBe(409);
+  expect(await blocked.json()).toEqual({ error: 'plan_limit', limit: 20 });
+  expect((await add(free.cookie)).status).toBe(409);
 });

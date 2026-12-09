@@ -2,7 +2,7 @@ import type { PlanInput } from '@duagop/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import type { AccountScope } from './account-scope.ts';
-import { account, subscription } from './db/schema.ts';
+import { account, joinedPlan, subscription } from './db/schema.ts';
 
 const fields = {
   id: subscription.id,
@@ -30,8 +30,9 @@ export function plansRepo(binding: D1Database, scope: AccountScope) {
     update: (id: string, input: PlanInput) =>
       db.update(subscription).set(input).where(byId(id)).returning(fields).get(),
     create(input: PlanInput, limit: number | null) {
-      // The count and insert are one SQLite write, even across Worker isolates.
-      const withinLimit = sql`(${limit} is null or (select count(*) from ${subscription} where ${owned}) < ${limit})`;
+      // The count and insert are one SQLite write, even across Worker
+      // isolates. Tracked plans (hosted + joined) share one Free cap.
+      const withinLimit = sql`(${limit} is null or (select count(*) from ${subscription} where ${owned}) + (select count(*) from ${joinedPlan} where ${joinedPlan.accountId} = ${scope.id}) < ${limit})`;
       const row = db
         .select({
           id: sql`${crypto.randomUUID()}`.as('subscription_id'),
