@@ -18,6 +18,8 @@
     "deploy:ci": "node scripts/deploy-ci.mjs"
   },
   "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
     "eslint-plugin-solid": "0.20.0",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",

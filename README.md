@@ -49,6 +49,21 @@ Serves the production build locally.
 
 Runs the test suite in headless Chromium.
 
+## Commit messages
+
+Use [Conventional Commits](https://www.conventionalcommits.org/), for example
+`git commit -m "docs: describe the payment flow"`.
+Aim for a header of 50 characters or fewer and wrap commit bodies at 72.
+After `pnpm install`, enable the versioned local hook once per clone:
+
+```sh
+git config --local core.hooksPath .githooks
+```
+
+If you already have a custom hooks path, add the `commit-msg` check from
+[`.githooks/commit-msg`](.githooks/commit-msg) to that setup instead.
+GitHub Actions checks commit messages on every PR and pushes to `main`.
+
 ## Deployment
 
 Deploy the `dist/client` folder to any static host provider (netlify, surge, now, etc.)
