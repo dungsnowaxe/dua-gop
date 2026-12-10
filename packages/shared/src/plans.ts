@@ -21,6 +21,31 @@ export const ContactInputSchema = z.object({
 
 export const ContactSchema = ContactInputSchema.extend({ id: z.uuid() });
 
+export const HostingInputSchema = z.object({
+  collectionAnchor: civilDate,
+  cadence: z.enum(['monthly', 'match_billing']),
+});
+export const StopHostingInputSchema = z.object({ status: z.enum(['paused', 'cancelled']) });
+export const HostedMemberInputSchema = z.discriminatedUnion('share', [
+  z.strictObject({
+    contactId: z.uuid(),
+    joinedOn: civilDate,
+    share: z.literal('fixed'),
+    amountMinor: minorUnits.max(maxPlanAmountMinor),
+  }),
+  z.strictObject({ contactId: z.uuid(), joinedOn: civilDate, share: z.enum(['equal', 'exempt']) }),
+]);
+export const CollectionWindowSchema = z
+  .object({ from: civilDate, to: civilDate })
+  .refine(({ from, to }) => {
+    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+    return days > 0 && days <= 731;
+  });
+
+export type HostingInput = z.infer<typeof HostingInputSchema>;
+export type StopHostingInput = z.infer<typeof StopHostingInputSchema>;
+export type HostedMemberInput = z.infer<typeof HostedMemberInputSchema>;
+
 // A plan someone else hosts: expected dues only, no outgoing ledger.
 export const JoinedPlanInputSchema = z.object({
   name: z.string().trim().min(1).max(100),

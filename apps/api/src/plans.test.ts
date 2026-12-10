@@ -252,6 +252,93 @@ test('one owner can manage a personal plan; the other workspace cannot read or m
   expect((await request(path, a)).status).toBe(404);
 });
 
+test('a hosted plan reuses only workspace contacts and preserves past dues when paused', async () => {
+  const owner = await signIn(bootstrap);
+  const other = await signIn(invited);
+  const { id }: { id: string } = await (await add(owner.cookie)).json();
+  const { id: contactId }: { id: string } = await (await addContact(owner.cookie)).json();
+  const { id: otherContactId }: { id: string } = await (await addContact(other.cookie)).json();
+  const path = `/plans/${id}/hosting`;
+  const start = { method: 'POST', body: { collectionAnchor: '2024-02-15', cadence: 'monthly' } };
+  expect((await request(path, { ...other, ...start })).status).toBe(404);
+  expect((await request(path, { ...owner, ...start })).status).toBe(201);
+  const seat = { share: 'equal', joinedOn: '2024-02-16' };
+  expect(
+    (
+      await request(`${path}/members`, {
+        ...owner,
+        method: 'POST',
+        body: { ...seat, contactId: otherContactId },
+      })
+    ).status,
+  ).toBe(404);
+  const added = await request(`${path}/members`, {
+    ...owner,
+    method: 'POST',
+    body: { ...seat, contactId },
+  });
+  expect(added.status).toBe(201);
+  const { id: memberId }: { id: string } = await added.json();
+  const history = `${path}?from=2024-03-01&to=2024-04-01`;
+  expect((await request(history, other)).status).toBe(404);
+  expect(
+    (await request(`${path}/stop`, { ...owner, method: 'POST', body: { status: 'paused' } }))
+      .status,
+  ).toBe(200);
+  expect(await (await request(history, owner)).json()).toMatchObject({
+    status: 'paused',
+    members: [{ id: memberId, contact: { id: contactId, name: 'Chị Lan' } }],
+    periods: [
+      {
+        startsOn: '2024-03-15',
+        providerStartsOn: '2024-02-29',
+        hostMinor: 26000,
+        dues: { [memberId]: 26000 },
+      },
+    ],
+  });
+  expect(
+    await (await request(`${path}?from=2099-01-01&to=2099-02-01`, owner)).json(),
+  ).toMatchObject({ periods: [] });
+  expect((await request(`/plans/${id}`, { ...owner, method: 'DELETE' })).status).toBe(409);
+});
+
+test('concurrent fixed monthly seats cannot exceed the provider-cycle budget', async () => {
+  const owner = await signIn(bootstrap);
+  const created = await request('/plans', {
+    ...owner,
+    method: 'POST',
+    body: { ...plan, amountMinor: 120000, intervalMonths: 3 },
+  });
+  const { id }: { id: string } = await created.json();
+  const path = `/plans/${id}/hosting`;
+  expect(
+    (
+      await request(path, {
+        ...owner,
+        method: 'POST',
+        body: { collectionAnchor: '2024-02-15', cadence: 'monthly' },
+      })
+    ).status,
+  ).toBe(201);
+  const { id: firstContact }: { id: string } = await (await addContact(owner.cookie)).json();
+  const { id: secondContact }: { id: string } = await (
+    await addContact(owner.cookie, 'Bạn Hà')
+  ).json();
+  const addFixed = (contactId: string) =>
+    request(`${path}/members`, {
+      ...owner,
+      method: 'POST',
+      body: { contactId, share: 'fixed', amountMinor: 25000, joinedOn: '2024-01-01' },
+    });
+  const contenders = await Promise.all([addFixed(firstContact), addFixed(secondContact)]);
+  expect(contenders.map(({ status }) => status).sort((a, b) => a - b)).toEqual([201, 409]);
+  expect(await contenders.find(({ status }) => status === 409)?.json()).toEqual({
+    error: 'fixed_over_budget',
+    fixedOverBudgetMinor: 30000,
+  });
+});
+
 const contact = { name: 'Chị Lan' };
 const joined = {
   name: 'Netflix nhà chị Lan',
