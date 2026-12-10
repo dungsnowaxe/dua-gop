@@ -1,3 +1,4 @@
+import { maxCollectionInstallments } from '@duagop/core';
 import type { HostedMemberInput, HostingInput, StopHostingInput } from '@duagop/shared';
 import { and, eq, notExists, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
@@ -41,7 +42,6 @@ export function hostingRepo(binding: D1Database, scope: AccountScope, planId: st
 
   // Until leaving is introduced, every fixed seat eventually overlaps.
   const fixedTotal = sql<number>`(SELECT COALESCE(SUM(${hostedMember.amountMinor}), 0) FROM ${hostedMember} WHERE ${ownedMembers})`;
-  const multiplier = sql<number>`CASE WHEN ${hostedPlan.cadence} = 'monthly' THEN ${subscription.intervalMonths} ELSE 1 END`;
 
   return {
     async detail() {
@@ -76,7 +76,11 @@ export function hostingRepo(binding: D1Database, scope: AccountScope, planId: st
         .from(hostedMember)
         .where(and(ownedMembers, eq(hostedMember.contactId, input.contactId)));
       const amount = input.share === 'fixed' ? input.amountMinor : null;
-      const budgetDelta = sql<number>`((${fixedTotal} + ${amount ?? 0}) * (${multiplier}) - ${subscription.amountMinor})`;
+      const hosting = await settings.get();
+      if (!hosting) return { error: 'hosting_not_found', status: 404 } as const;
+      // The hosting schedule and provider terms cannot change in place.
+      const installments = maxCollectionInstallments(hosting);
+      const budgetDelta = sql<number>`((${fixedTotal} + ${amount ?? 0}) * ${installments} - ${subscription.amountMinor})`;
       // Budget check and insert share a single SQLite write so concurrent
       // confirmations cannot both spend the same remaining fixed budget.
       const selection = db

@@ -1,5 +1,6 @@
 export {
   collectionPeriods,
+  maxCollectionInstallments,
   type CollectionQuote,
   type CollectionSeat,
 } from './collection-periods.ts';

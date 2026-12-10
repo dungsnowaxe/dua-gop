@@ -1,6 +1,25 @@
 import { expect, test } from 'vitest';
 import { collectionPeriods } from './index.ts';
 
+test('clamped dates can put two collection starts in one provider cycle without charging twice', () => {
+  const periods = collectionPeriods(
+    {
+      renewalAnchor: '2024-01-31',
+      intervalMonths: 1,
+      amountMinor: 120,
+      collectionAnchor: '2024-01-30',
+      cadence: 'monthly',
+    },
+    [{ id: 'a', share: 'equal', joinedOn: '2024-01-01' }],
+    '2024-02-01',
+    '2024-04-01',
+  );
+  expect(periods).toEqual([
+    { startsOn: '2024-02-29', providerStartsOn: '2024-02-29', hostMinor: 30, dues: { a: 30 } },
+    { startsOn: '2024-03-30', providerStartsOn: '2024-02-29', hostMinor: 30, dues: { a: 30 } },
+  ]);
+});
+
 test('a mid-period join starts at the next clamped date and the owner covers the rounding', () => {
   const periods = collectionPeriods(
     {

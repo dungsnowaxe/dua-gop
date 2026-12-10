@@ -1,4 +1,9 @@
-import { nextMonthlyDate, providerCycle, providerRenewals } from './provider-renewal.ts';
+import {
+  maxStartsPerCycle,
+  providerCycle,
+  providerRenewals,
+  schedulePosition,
+} from './provider-renewal.ts';
 
 type HostedSchedule = {
   renewalAnchor: string;
@@ -19,6 +24,17 @@ export type CollectionQuote = { startsOn: string; providerStartsOn: string } & (
   | { fixedOverBudgetMinor: number }
 );
 
+function collectionSchedule(plan: HostedSchedule) {
+  return {
+    renewalAnchor: plan.collectionAnchor,
+    intervalMonths: plan.cadence === 'monthly' ? 1 : plan.intervalMonths,
+  };
+}
+
+export function maxCollectionInstallments(plan: HostedSchedule) {
+  return maxStartsPerCycle(plan, collectionSchedule(plan));
+}
+
 /** Quote dues by collection start, including the host's non-receivable share. */
 export function collectionPeriods(
   plan: HostedSchedule,
@@ -26,12 +42,9 @@ export function collectionPeriods(
   start: string,
   end: string,
 ): CollectionQuote[] {
-  const periodsPerCycle = plan.cadence === 'monthly' ? plan.intervalMonths : 1;
+  const schedule = collectionSchedule(plan);
   const dates = providerRenewals(
-    {
-      renewalAnchor: plan.collectionAnchor,
-      intervalMonths: plan.cadence === 'monthly' ? 1 : plan.intervalMonths,
-    },
+    schedule,
     start < plan.renewalAnchor ? plan.renewalAnchor : start,
     plan.stoppedOn && plan.stoppedOn < end ? plan.stoppedOn : end,
   );
@@ -47,11 +60,14 @@ export function collectionPeriods(
       (sum, seat) => sum + (seat.share === 'fixed' ? seat.amountMinor : 0),
       0,
     );
+    // Usually N for monthly collection or 1 for matching cadence. When
+    // independently clamped days coincide, budget all starts in this cycle.
+    const endSlot = schedulePosition(schedule, cycle.end);
+    const periodsPerCycle = endSlot - schedulePosition(schedule, cycle.start);
     const remaining = plan.amountMinor - fixedPerPeriod * periodsPerCycle;
     if (remaining < 0) return [{ ...period, fixedOverBudgetMinor: -remaining }];
 
-    const last =
-      periodsPerCycle === 1 || nextMonthlyDate(startsOn, plan.collectionAnchor) >= cycle.end;
+    const last = endSlot - schedulePosition(schedule, startsOn) === 1;
     const equalCount = 1 + active.filter(({ share }) => share === 'equal').length;
     const equalPerCycle = Math.floor(remaining / equalCount);
     const installment = (amount: number) =>

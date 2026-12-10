@@ -16,8 +16,6 @@ function civilDate(index: number, day: number) {
 }
 
 function clampedDate(index: number, day: number) {
-  // Keep the boundary ordered after every supported four-digit civil date.
-  if (index >= 10000 * 12) return '9999-12-32';
   const y = Math.floor(index / 12);
   const m = (index % 12) + 1;
   const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
@@ -43,8 +41,43 @@ export function providerCycle({ renewalAnchor, intervalMonths }: ProviderSchedul
   };
 }
 
-export function nextMonthlyDate(date: string, anchor: string) {
-  return clampedDate(dateParts(date).index + 1, dateParts(anchor).day);
+export function schedulePosition(
+  { renewalAnchor, intervalMonths }: ProviderSchedule,
+  date: string,
+) {
+  const anchor = dateParts(renewalAnchor);
+  const boundary = dateParts(date);
+  const slot = Math.floor((boundary.index - anchor.index) / intervalMonths);
+  const month = anchor.index + slot * intervalMonths;
+  return month === boundary.index && dateParts(clampedDate(month, anchor.day)).day >= boundary.day
+    ? slot
+    : slot + 1;
+}
+
+/** Largest number of collection starts in a provider cycle, before applying membership dates. */
+export function maxStartsPerCycle(provider: ProviderSchedule, collection: ProviderSchedule) {
+  const anchor = dateParts(provider.renewalAnchor);
+  const other = dateParts(collection.renewalAnchor);
+  const usual = provider.intervalMonths / collection.intervalMonths;
+  // Only aligned months can change sides of a renewal boundary when both
+  // dates clamp to the same day; otherwise the count is constant.
+  if (
+    (other.index - anchor.index) % collection.intervalMonths !== 0 ||
+    other.day < 28 ||
+    other.day >= anchor.day
+  )
+    return usual;
+  // Gregorian month lengths repeat every 400 years. Stop when the sequence
+  // of provider renewal months would repeat, or at the first collision.
+  let index = anchor.index;
+  let previous = schedulePosition(collection, provider.renewalAnchor);
+  do {
+    index += provider.intervalMonths;
+    const next = schedulePosition(collection, clampedDate(index, anchor.day));
+    if (next - previous > usual) return next - previous;
+    previous = next;
+  } while ((index - anchor.index) % 4800 !== 0);
+  return usual;
 }
 
 /** Expand a validated civil-date schedule into a half-open date window. */
