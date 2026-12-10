@@ -80,11 +80,23 @@ export function maxStartsPerCycle(provider: ProviderSchedule, collection: Provid
   return usual;
 }
 
+/** Inclusive end of an occurrence's coverage on the same schedule. */
+export function schedulePeriodEnd(
+  { renewalAnchor, intervalMonths }: ProviderSchedule,
+  startsOn: string,
+) {
+  const nextMonth = dateParts(startsOn).index + intervalMonths;
+  if (nextMonth >= 10000 * 12) return '9999-12-31';
+  const nextDay = dateParts(clampedDate(nextMonth, dateParts(renewalAnchor).day)).day;
+  return nextDay === 1 ? clampedDate(nextMonth - 1, 31) : civilDate(nextMonth, nextDay - 1);
+}
+
 /** Expand a validated civil-date schedule into a half-open date window. */
 export function providerRenewals(
   { renewalAnchor, intervalMonths }: ProviderSchedule,
   start: string,
   end: string,
+  limit = Infinity,
 ) {
   const [year = 0, month = 1, day = 1] = renewalAnchor.split('-').map(Number);
   const [firstYear = 0, firstMonth = 1] = start.split('-').map(Number);
@@ -94,7 +106,7 @@ export function providerRenewals(
   const dates: string[] = [];
   for (
     let index = first;
-    index < 10000 * 12 && civilDate(index, 1) < end;
+    dates.length < limit && index < 10000 * 12 && civilDate(index, 1) < end;
     index += intervalMonths
   ) {
     const date = clampedDate(index, day);

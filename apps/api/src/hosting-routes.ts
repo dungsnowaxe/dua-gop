@@ -1,8 +1,14 @@
-import { collectionPeriods, providerMonth, type CollectionSeat } from '@duagop/core';
+import {
+  collectionPeriods,
+  planContributionReceipt,
+  providerMonth,
+  type ContributionBalance,
+} from '@duagop/core';
 import {
   CollectionWindowSchema,
   HostedMemberInputSchema,
   HostingInputSchema,
+  ReceiptPreviewInputSchema,
   StopHostingInputSchema,
 } from '@duagop/shared';
 import { Hono } from 'hono';
@@ -16,14 +22,47 @@ hostingRoutes.get('/plans/:id/hosting', requireOwner, async (c) => {
   if (!range.success) return c.json({ error: 'invalid_collection_window' }, 400);
   const detail = await hostingRepo(c.env.DB, c.get('accountScope'), c.req.param('id')).detail();
   if (!detail) return c.json({ error: 'hosting_not_found' }, 404);
-  const seats = detail.members.map(({ id, joinedOn, share, amountMinor }): CollectionSeat =>
-    share === 'fixed'
-      ? { id, joinedOn, share, amountMinor: amountMinor! }
-      : { id, joinedOn, share },
-  );
   const { from, to } = range.data;
-  return c.json({ ...detail, periods: collectionPeriods(detail, seats, from, to) });
+  return c.json({ ...detail, periods: collectionPeriods(detail, detail.members, from, to) });
 });
+
+hostingRoutes.get(
+  '/plans/:id/hosting/members/:memberId/receipt-preview',
+  requireOwner,
+  async (c) => {
+    const parsed = ReceiptPreviewInputSchema.safeParse(c.req.query());
+    if (!parsed.success) return c.json({ error: 'invalid_receipt_preview' }, 400);
+    const detail = await hostingRepo(c.env.DB, c.get('accountScope'), c.req.param('id')).detail();
+    const member = detail?.members.find(({ id }) => id === c.req.param('memberId'));
+    if (!detail || !member) return c.json({ error: 'hosted_member_not_found' }, 404);
+    if (member.share === 'exempt') return c.json({ error: 'hosted_member_exempt' }, 409);
+    const { count } = parsed.data;
+    const quotes = collectionPeriods(
+      detail,
+      detail.members,
+      member.joinedOn,
+      '9999-12-32',
+      count + 1,
+    );
+    const balances: ContributionBalance[] = [];
+    for (const quote of quotes) {
+      if ('fixedOverBudgetMinor' in quote)
+        return c.json(
+          { error: 'fixed_over_budget', fixedOverBudgetMinor: quote.fixedOverBudgetMinor },
+          409,
+        );
+      const feeMinor = quote.dues[member.id];
+      if (feeMinor !== undefined)
+        balances.push({
+          startsOn: quote.startsOn,
+          endsOn: quote.endsOn,
+          feeMinor,
+          allocatedMinor: 0,
+        });
+    }
+    return c.json({ currency: detail.currency, ...planContributionReceipt(balances, parsed.data) });
+  },
+);
 
 hostingRoutes.post('/plans/:id/hosting', requireOwner, async (c) => {
   const parsed = HostingInputSchema.safeParse(await c.req.json().catch(() => null));

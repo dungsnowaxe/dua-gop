@@ -42,6 +42,19 @@ export const CollectionWindowSchema = z
     return days > 0 && days <= 731;
   });
 
+export const ReceiptPreviewInputSchema = z.object({
+  count: z
+    .string()
+    .regex(/^\d{1,2}$/)
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(60)),
+  receivedMinor: z
+    .string()
+    .regex(/^\d{1,15}$/)
+    .transform(Number)
+    .pipe(minorUnits),
+});
+
 export type HostingInput = z.infer<typeof HostingInputSchema>;
 export type StopHostingInput = z.infer<typeof StopHostingInputSchema>;
 export type HostedMemberInput = z.infer<typeof HostedMemberInputSchema>;

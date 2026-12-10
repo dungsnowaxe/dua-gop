@@ -14,7 +14,7 @@ test('clamped dates can put two collection starts in one provider cycle without 
     '2024-02-01',
     '2024-04-01',
   );
-  expect(periods).toEqual([
+  expect(periods).toMatchObject([
     { startsOn: '2024-02-29', providerStartsOn: '2024-02-29', hostMinor: 30, dues: { a: 30 } },
     { startsOn: '2024-03-30', providerStartsOn: '2024-02-29', hostMinor: 30, dues: { a: 30 } },
   ]);
@@ -37,7 +37,7 @@ test('a mid-period join starts at the next clamped date and the owner covers the
     '2024-01-31',
     '2024-04-01',
   );
-  expect(periods).toEqual([
+  expect(periods).toMatchObject([
     {
       startsOn: '2024-01-31',
       providerStartsOn: '2024-01-31',
@@ -77,7 +77,7 @@ test('a day-15 collection belongs to the day-31 provider cycle containing its st
     '2025-01-01',
     '2025-06-01',
   );
-  expect(periods).toEqual([
+  expect(periods).toMatchObject([
     {
       startsOn: '2025-02-15',
       providerStartsOn: '2025-01-31',

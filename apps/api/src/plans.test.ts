@@ -281,6 +281,18 @@ test('a hosted plan reuses only workspace contacts and preserves past dues when 
   const { id: memberId }: { id: string } = await added.json();
   const history = `${path}?from=2024-03-01&to=2024-04-01`;
   expect((await request(history, other)).status).toBe(404);
+  const preview = `${path}/members/${memberId}/receipt-preview?count=2&receivedMinor=40000`;
+  expect((await request(preview, other)).status).toBe(404);
+  const projection = await request(preview, owner);
+  expect(projection.status).toBe(200);
+  expect(await projection.json()).toMatchObject({
+    periods: [
+      { startsOn: '2024-03-15', feeMinor: 26000, allocatedMinor: 26000, remainingMinor: 0 },
+      { startsOn: '2024-04-15', feeMinor: 26000, allocatedMinor: 14000, remainingMinor: 12000 },
+    ],
+    paidThrough: '2024-04-14',
+    nextDue: '2024-04-15',
+  });
   expect(
     (await request(`${path}/stop`, { ...owner, method: 'POST', body: { status: 'paused' } }))
       .status,

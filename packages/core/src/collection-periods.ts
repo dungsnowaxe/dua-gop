@@ -2,6 +2,7 @@ import {
   maxStartsPerCycle,
   providerCycle,
   providerRenewals,
+  schedulePeriodEnd,
   schedulePosition,
 } from './provider-renewal.ts';
 
@@ -19,7 +20,7 @@ export type CollectionSeat = { id: string; joinedOn: string; leftOn?: string | n
   | { share: 'equal' | 'exempt'; amountMinor?: never }
 );
 
-export type CollectionQuote = { startsOn: string; providerStartsOn: string } & (
+export type CollectionQuote = { startsOn: string; endsOn: string; providerStartsOn: string } & (
   | { hostMinor: number; dues: Record<string, number> }
   | { fixedOverBudgetMinor: number }
 );
@@ -41,18 +42,24 @@ export function collectionPeriods(
   seats: readonly CollectionSeat[],
   start: string,
   end: string,
+  limit = Infinity,
 ): CollectionQuote[] {
   const schedule = collectionSchedule(plan);
   const dates = providerRenewals(
     schedule,
     start < plan.renewalAnchor ? plan.renewalAnchor : start,
     plan.stoppedOn && plan.stoppedOn < end ? plan.stoppedOn : end,
+    limit,
   );
 
   return dates.flatMap((startsOn): CollectionQuote[] => {
     const cycle = providerCycle(plan, startsOn);
     if (!cycle) return [];
-    const period = { startsOn, providerStartsOn: cycle.start };
+    const period = {
+      startsOn,
+      endsOn: schedulePeriodEnd(schedule, startsOn),
+      providerStartsOn: cycle.start,
+    };
     const active = seats.filter(
       ({ joinedOn, leftOn }) => joinedOn <= startsOn && (!leftOn || startsOn <= leftOn),
     );

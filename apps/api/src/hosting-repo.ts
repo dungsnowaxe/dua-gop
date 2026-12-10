@@ -46,7 +46,15 @@ export function hostingRepo(binding: D1Database, scope: AccountScope, planId: st
   return {
     async detail() {
       const [[hosting], seats] = await db.batch([settings, members]);
-      return hosting && { ...hosting, members: seats };
+      return (
+        hosting && {
+          ...hosting,
+          members: seats.map(({ share, amountMinor, ...seat }) =>
+            // The hosted_member check constraint requires a non-null amount for fixed seats.
+            share === 'fixed' ? { ...seat, share, amountMinor: amountMinor! } : { ...seat, share },
+          ),
+        }
+      );
     },
     async start(input: HostingInput) {
       const existing = db.select({ id: hostedPlan.planId }).from(hostedPlan).where(ownedHosting);
