@@ -12,8 +12,9 @@ const parkPreset = createPreset({
 // Patch two Panda v2 deprecations/bugs in @park-ui/panda-preset@0.43.1:
 // 1. Array conditions are deprecated in Panda v2 -> convert `hover` to `@slot` block form.
 if (parkPreset.conditions?.extend?.hover) {
-  parkPreset.conditions.extend.hover =
-    '@media (hover: hover) and (pointer: fine) { &:is(:hover, [data-hover]) { @slot } }';
+  parkPreset.conditions.extend.hover = {
+    '@media (hover: hover) and (pointer: fine)': { '&:is(:hover, [data-hover])': '@slot' },
+  };
 }
 // 2. `fieldset.base.legend` uses `+ *` instead of `& + *` (would emit invalid CSS property).
 const fieldsetLegend = parkPreset.theme?.extend?.slotRecipes?.fieldset?.base?.legend as

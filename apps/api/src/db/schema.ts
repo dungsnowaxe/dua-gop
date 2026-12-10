@@ -73,6 +73,29 @@ export const accountMember = sqliteTable(
   ],
 );
 
+// Provider billing only. A collection schedule (when introduced) is independent.
+export const subscription = sqliteTable(
+  'subscription',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => account.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    amountMinor: integer('amount_minor').notNull(),
+    currency: text('currency', { enum: ['VND', 'USD'] }).notNull(),
+    intervalMonths: integer('interval_months').notNull(),
+    renewalAnchor: text('renewal_anchor').notNull(),
+    paymentMethod: text('payment_method').notNull(),
+  },
+  (t) => [
+    index('subscription_account_idx').on(t.accountId),
+    check('subscription_currency_check', sql`${t.currency} IN ('VND', 'USD')`),
+    check('subscription_amount_check', sql`${t.amountMinor} >= 0`),
+    check('subscription_interval_check', sql`${t.intervalMonths} >= 1`),
+  ],
+);
+
 // A platform signup allowlist, not tenant data: invited users don't have an
 // account yet. Bootstrap invites can be created without an existing user.
 export const signupInvite = sqliteTable(

@@ -32,7 +32,7 @@ A short brainstorm that led to these decisions is archived at `/workspace/specs/
 | Signup gate | `public_signup` flag, enforced in a Better Auth `databaseHooks.user.create.before` hook | Flipping it needs no schema change. Seeded off for launch (§11) |
 | VietQR | Generated in-app (payload + client-side SVG). Golden test vectors. Snow scans one real code in M3. `img.vietqr.io` behind `VIETQR_MODE=remote` | Avoids sending the owner's bank details to a third-party image host |
 | Bank feed | Not in v1. Reserve an inbox table, an inline matcher, and the single-cron sweep. Match memo + amount only. First billing cycle is suggest-only | Seams now, feature later |
-| Tooling | pnpm (exact `packageManager`), Node 24 via mise + `.node-version`, oxlint (type-aware) + oxfmt, Vitest 5 + `@cloudflare/vitest-plugin`, Playwright | Matches Snow's toolchain. oxfmt is still 0.x / beta |
+| Tooling | pnpm (exact `packageManager`), Node 26 via mise + `.node-version`, oxlint (type-aware) + oxfmt, Vitest 5 + `@cloudflare/vitest-plugin`, Playwright | Matches Snow's toolchain. oxfmt is still 0.x / beta |
 
 **Rejected (compact):** React / React Router framework mode / Next (vinext) / Astro — Snow picked Solid 2, and the app is logged-in and interactive, so SSR adds cost and no SEO value. Kysely or raw SQL as the only access layer — Drizzle gives one schema for auth and business tables. Postgres via Hyperdrive/Neon — unique indexes plus `db.batch()` cover this workload; keep the schema portable (standard SQL, integer money, no SQLite-only tricks) in case that changes. Better Auth organization plugin — own `account` / `account_member` / `signup_invite` tables, as in v1 §3. Cloudflare Queues for the bank inbox — the inbox table plus `waitUntil` plus the single cron is enough. Cloudflare Email Sending — beta, and arbitrary recipients need Paid. Passkeys in M0 — turn on right after M0, no rewrite. A standing staging environment — no payoff at one-owner scale; optional per-branch Previews only.
 
@@ -135,7 +135,7 @@ There is **no** `deploy` script. `scripts/deploy-ci.mjs`:
 
 Do not run `wrangler d1 migrations apply --remote` or `wrangler deploy` from a laptop. The Workers Builds API token needs Workers edit **and** D1 edit.
 
-Node 24 via mise locally; commit `.node-version` (`24`) and `mise.toml` with the same major. Workers Builds defaults to Node 24 and pnpm 9.10.0 — `packageManager` must be an **exact** pnpm version, because that is what Corepack uses. See [build image](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/).
+Use Node 26 via `.node-version` and the exact pnpm version in `packageManager`. GitHub Actions installs Node before pnpm; it does not depend on bundled Corepack. Set the Workers Builds root directory to the repository root so the [build image](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/) can detect both pins, and verify the actual versions in the first build log.
 
 ---
 
@@ -383,7 +383,7 @@ Person-link "pay everything I owe" QR (v1, set by Pete on 2026-12-07): the memo 
 
 Use `@cloudflare/vitest-plugin` (`cloudflareTest()` in `vitest.config.ts`). Do not use the deprecated `@cloudflare/vitest-pool-workers`. Set `remoteBindings: false` so CI needs no Cloudflare credentials.
 
-`sendMail()` uses an in-memory adapter when `ENVIRONMENT=test`. A test-only outbox route exists for Playwright and is not compiled into production.
+Playwright captures outbound mail in the local Worker fixture and uses synthetic bindings and local D1. There is no test-only outbox route. The Google handoff and a declined callback are exercised without a real provider login.
 
 Required ledger cases (v1 M2): "An paid 3 months while 1 month overdue" lands on the correct paid-through; equal-split remainder to the host; price change mid-prepay; join / leave; yearly-collected-monthly; double-submit (or webhook racing a manual mark) → exactly one live settlement.
 
@@ -391,7 +391,7 @@ Required ledger cases (v1 M2): "An paid 3 months while 1 month overdue" lands on
 
 The **gate is `pnpm build`**: lint, typecheck, vitest, schema check, app build, PWA check. Workers Builds runs this, then `pnpm deploy:ci`. A failed gate means no deploy.
 
-**Playwright is a required GitHub Actions check on every PR**, not part of the Workers Builds gate (the build image has no browsers). Branch protection on `main` requires that check, so a red e2e blocks the merge. After merge, Workers Builds runs the fast gate and deploys.
+The GitHub Actions job **Build, UI & E2E Tests** runs Playwright on every PR, including docs-only changes. The maintainer must verify that `main` requires this check so a red e2e blocks the merge. Browser tests are not part of Workers Builds. After merge, Workers Builds runs the fast gate and deploys.
 
 First CI spike: confirm `workerd` starts inside the Workers Builds image so the Vitest plugin can run there. If it cannot, move workerd-backed tests to the GitHub Actions job and keep pure-domain tests in the gate.
 

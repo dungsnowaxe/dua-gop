@@ -11,6 +11,7 @@
     "test": "pnpm --filter @duagop/core --filter @duagop/api test",
     "test:ui": "pnpm --filter @duagop/web test:ui",
     "test:e2e": "pnpm --filter @duagop/e2e test:e2e",
+    "test:visual": "pnpm build:app && pnpm test:e2e home.visual.spec.ts",
     "check:schema": "node scripts/check-schema.mjs",
     "build:app": "pnpm --filter @duagop/web build",
     "check:pwa": "node scripts/check-pwa.mjs",

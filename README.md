@@ -4,6 +4,37 @@ This is `basic` with its test suite moved from jsdom to [Vitest browser mode](ht
 
 **Deployment contract** (inherited from `basic`): zero server dependencies — `vite build` emits a purely static site; deploy `dist/client` anywhere. No server, no `start` script: Node hosts that run `npm start` after building (Firebase App Hosting, most buildpacks) need either the platform's static product or the SSR flip — see `basic`'s README. Test tooling never ships to the client.
 
+## Verify owner sign-in locally
+
+Run `pnpm build:app` and `pnpm test:e2e` (install Playwright Chromium first). The
+suite serves the built SPA and API from a local Worker with fresh D1 databases
+and synthetic bindings. Email is captured at the outbound transport, and the
+Google handoff and declined callback are tested without contacting Google. No
+local credentials or deployment are needed.
+
+## Review Home on mobile and desktop
+
+Install Chromium once (`pnpm --filter @duagop/e2e exec playwright install chromium`),
+then run `pnpm test:visual`. It rebuilds the app, starts the local Worker with
+fresh D1, signs in through the test inbox, and captures empty and populated Home
+at 390 × 844 and 1440 × 900. Open `e2e/test-results/**/wireframe-*.png` (or the
+`wireframe-review` CI artifact) and compare them with the [mobile](docs/mobile-draft-design.png)
+and [desktop](docs/desktop-draft-design.png) drafts.
+
+The test checks layout ordering and horizontal fit. It intentionally does not
+turn today’s screenshots into approved pixel baselines or populate features that
+haven’t shipped. Inspect both captures before marking visual work complete.
+
+## Verify PWA installation
+
+The desktop and mobile Chromium E2E projects check installability and offline
+behavior against the built app. To verify OS integration, open the app on HTTPS
+in a supported phone and desktop browser, install it from the browser menu, and
+relaunch from the Bát dưa icon. Check that it opens without browser chrome, that
+**Cài đặt** shows the workspace plan when signed in, and that a reload while
+offline does not show saved plan data. Repeat with real read-only links once
+those routes ship; local E2E currently uses synthetic share paths.
+
 ## How browser mode fits this stack
 
 - The `test.browser` block in `vite.config.ts` replaces `environment: 'jsdom'`: Vitest launches Chromium through Playwright (`provider: playwright()` from `@vitest/browser-playwright`) and runs each test file in a real page — real layout, real events, real CSS.

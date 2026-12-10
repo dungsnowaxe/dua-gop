@@ -1,26 +1,11 @@
 name: CI
 
 on:
+  # Keep this check available on every PR, including docs-only changes.
   pull_request:
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.agents/**'
-      - '.claude/**'
-      - '.cursor/**'
-      - '.gemini/**'
-      - 'LICENSE'
   push:
     branches:
       - main
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.agents/**'
-      - '.claude/**'
-      - '.cursor/**'
-      - '.gemini/**'
-      - 'LICENSE'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -34,14 +19,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Enable Corepack
-        run: corepack enable
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version-file: '.node-version'
-          cache: 'pnpm'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          cache: true
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -57,3 +43,11 @@ jobs:
 
       - name: Run Playwright E2E tests
         run: pnpm test:e2e
+
+      - name: Upload wireframe review screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: wireframe-review
+          path: e2e/test-results/**/wireframe-*.png
+          if-no-files-found: ignore
