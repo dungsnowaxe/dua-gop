@@ -113,7 +113,10 @@ test('captures empty and populated Home at the wireframe widths', async ({
     await page.evaluate(() => window.scrollBy(0, 350));
     expect((await nav.evaluate(bounds)).top).toBe(navPosition.top);
     await nav.getByRole('link', { name: 'Các gói' }).click();
-    await expect(nav.getByRole('link', { name: 'Các gói' })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('link', { name: 'Các gói' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
   } else {
     expect(navPosition.left).toBeLessThan(listPosition.left);
     expect(totalPosition.left).toBeGreaterThan(listPosition.left);
