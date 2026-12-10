@@ -1,15 +1,33 @@
 import { providerMonth, workspaceLimit } from '@duagop/core';
-import { PlanInputSchema } from '@duagop/shared';
+import { PlanCreateSchema, PlanInputSchema } from '@duagop/shared';
 import { Hono } from 'hono';
 import { requireOwner, type OwnerEnv } from './account-scope.ts';
+import { joinedPlansRepo } from './joined-plans-repo.ts';
 import { plansRepo } from './plans-repo.ts';
 
 export const plansRoutes = new Hono<OwnerEnv>();
 
 plansRoutes.get('/home', requireOwner, async (c) => {
   const scope = c.get('accountScope');
-  const plans = await plansRepo(c.env.DB, scope).list();
-  return c.json({ ...providerMonth(plans, new Date(), scope.timezone), plans });
+  const [plans, joinedPlans] = await Promise.all([
+    plansRepo(c.env.DB, scope).list(),
+    joinedPlansRepo(c.env.DB, scope).list(),
+  ]);
+  const now = new Date();
+  // Expected dues use the same clamped civil-date recurrence as provider
+  // renewals, summed per currency without conversion.
+  const hosted = providerMonth(plans, now, scope.timezone);
+  const dues = providerMonth(
+    joinedPlans.map(({ dueAnchor, ...plan }) => ({ ...plan, renewalAnchor: dueAnchor })),
+    now,
+    scope.timezone,
+  );
+  return c.json({
+    ...hosted,
+    totals: { VND: hosted.totals.VND + dues.totals.VND, USD: hosted.totals.USD + dues.totals.USD },
+    plans,
+    joinedPlans,
+  });
 });
 
 plansRoutes.get('/plans', requireOwner, async (c) => {
@@ -22,7 +40,7 @@ plansRoutes.get('/plans/:id', requireOwner, async (c) => {
 });
 
 plansRoutes.post('/plans', requireOwner, async (c) => {
-  const parsed = PlanInputSchema.safeParse(await c.req.json().catch(() => null));
+  const parsed = PlanCreateSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'invalid_plan' }, 400);
   const scope = c.get('accountScope');
   const limit = workspaceLimit({ plan: scope.plan, status: scope.planStatus }, 'plans');
@@ -33,14 +51,20 @@ plansRoutes.post('/plans', requireOwner, async (c) => {
 plansRoutes.put('/plans/:id', requireOwner, async (c) => {
   const parsed = PlanInputSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'invalid_plan' }, 400);
-  const plan = await plansRepo(c.env.DB, c.get('accountScope')).update(
-    c.req.param('id'),
-    parsed.data,
-  );
-  return plan ? c.json(plan) : c.json({ error: 'plan_not_found' }, 404);
+  const repo = plansRepo(c.env.DB, c.get('accountScope'));
+  const id = c.req.param('id');
+  const plan = await repo.update(id, parsed.data);
+  if (plan) return c.json(plan);
+  return (await repo.get(id))
+    ? c.json({ error: 'hosted_schedule_locked' }, 409)
+    : c.json({ error: 'plan_not_found' }, 404);
 });
 
 plansRoutes.delete('/plans/:id', requireOwner, async (c) => {
-  const plan = await plansRepo(c.env.DB, c.get('accountScope')).removePersonal(c.req.param('id'));
-  return plan ? c.body(null, 204) : c.json({ error: 'plan_not_found' }, 404);
+  const repo = plansRepo(c.env.DB, c.get('accountScope'));
+  const id = c.req.param('id');
+  if (await repo.removePersonal(id)) return c.body(null, 204);
+  return (await repo.get(id))
+    ? c.json({ error: 'hosted_plan_cannot_be_deleted' }, 409)
+    : c.json({ error: 'plan_not_found' }, 404);
 });

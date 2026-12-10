@@ -1,20 +1,23 @@
-import { formatCivilDate, formatVnd, providerRenewals } from '@duagop/core';
+import { formatCivilDate, providerRenewals } from '@duagop/core';
 import {
+  ContactSchema,
   HomeSchema,
+  JoinedPlanSchema,
   PlanSchema,
+  type Contact,
   type HomeSnapshot,
+  type JoinedPlan,
   type Plan,
-  type PlanInput,
+  type PlanCreate,
   type WorkspaceSession,
 } from '@duagop/shared';
 import { useNavigate } from '@solidjs/router';
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from 'solid-js';
-import { PlanDeletion, PlanEditor, primary, secondary } from './PlanDialog';
+import { HostedPlan } from './HostedPlan';
+import { JoinedPlanDraft, PlanDeletion, PlanEditor, primary, secondary } from './PlanDialog';
+import { planMoney as money } from './plan-money';
 import './plans.css';
 
-const usd = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
-const money = (amount: number, currency: Plan['currency']) =>
-  currency === 'VND' ? formatVnd(amount) : `$${usd.format(amount / 100)}`;
 const cadenceLabel = (months: number) =>
   months === 1 ? 'Hàng tháng' : months === 12 ? 'Hàng năm' : `Mỗi ${months} tháng`;
 const planHref = (id: string) => `/plans/${id}`;
@@ -59,7 +62,7 @@ function EmptyPlans(props: { onAdd: () => void }) {
     <div class="plan-card plan-empty">
       <img src="/bat-dua.svg" alt="" width="76" height="76" />
       <h2>Bát còn trống</h2>
-      <p>Thêm gói cá nhân để biết tháng này mình dự kiến trả bao nhiêu.</p>
+      <p>Thêm gói để theo dõi tiền mình trả hoặc chia phần góp với mọi người.</p>
       <button type="button" class={[primary, 'plan-primary']} onClick={() => props.onAdd()}>
         <Icon name="add" />
         Thêm gói đầu tiên
@@ -90,12 +93,30 @@ function PlanMark(props: { name: string; compact?: boolean }) {
   );
 }
 
-function nextRenewal(plan: Plan, today: string) {
+function planRows(snapshot: HomeSnapshot) {
+  return [
+    ...snapshot.plans.map((plan) => ({
+      ...plan,
+      dueLabel: 'Gia hạn',
+      kindLabel: plan.hostedStatus ? planKind(plan) : 'Của riêng',
+    })),
+    ...snapshot.joinedPlans.map((plan) => ({
+      ...plan,
+      renewalAnchor: plan.dueAnchor,
+      dueLabel: 'Hạn góp',
+      kindLabel: `Góp với ${plan.recipient.name}`,
+    })),
+  ];
+}
+
+type PlanRow = ReturnType<typeof planRows>[number];
+
+function nextRenewal(plan: PlanRow, today: string) {
   if (plan.renewalAnchor >= today) return plan.renewalAnchor;
   return providerRenewals(plan, today, daysAfter(today, plan.intervalMonths * 31 + 1))[0];
 }
 
-function PlanList(props: { plans: Plan[]; today: string }) {
+function PlanList(props: { plans: PlanRow[]; today: string }) {
   return (
     <ul class="plan-card plan-rows">
       <For each={props.plans}>
@@ -117,11 +138,13 @@ function PlanList(props: { plans: Plan[]; today: string }) {
                   >
                     {(date) => (
                       <>
-                        Gia hạn <time datetime={date()}>{formatCivilDate(date()).slice(0, 5)}</time>
+                        {plan.dueLabel}{' '}
+                        <time datetime={date()}>{formatCivilDate(date()).slice(0, 5)}</time>
                       </>
                     )}
                   </Show>
-                  {' · Của riêng'}
+                  {' · '}
+                  {plan.kindLabel}
                 </small>
               </span>
               <b id={`plan-${plan.id}-price`} class="plan-money">
@@ -137,22 +160,23 @@ function PlanList(props: { plans: Plan[]; today: string }) {
 
 function HomePlans(props: { snapshot: HomeSnapshot; onAdd: () => void }) {
   // The preview emphasizes larger charges without ranking VND against USD.
+  const rows = createMemo(() => planRows(props.snapshot));
   const featuredPlans = createMemo(() =>
-    props.snapshot.plans
+    rows()
       .toSorted((a, b) =>
         a.currency === b.currency ? b.amountMinor - a.amountMinor : a.currency === 'VND' ? -1 : 1,
       )
       .slice(0, 6),
   );
   const upcoming = createMemo(() => {
-    const { plans, today } = props.snapshot;
+    const { today } = props.snapshot;
     const end = daysAfter(today, 30);
-    return plans
+    return rows()
       .flatMap((plan) => providerRenewals(plan, today, end).map((date) => ({ plan, date })))
       .sort((a, b) => a.date.localeCompare(b.date));
   });
   return (
-    <Show when={props.snapshot.plans.length} fallback={<EmptyPlans onAdd={props.onAdd} />}>
+    <Show when={rows().length} fallback={<EmptyPlans onAdd={props.onAdd} />}>
       <div class="plan-dashboard">
         <div class="plan-home-primary">
           <div class="plan-home-status">
@@ -217,7 +241,7 @@ function HomePlans(props: { snapshot: HomeSnapshot; onAdd: () => void }) {
                             <PlanMark name={plan.name} compact />
                             <strong>{plan.name}</strong>
                           </span>
-                          <small>Gia hạn</small>
+                          <small>{plan.dueLabel}</small>
                         </span>
                         <b id={`cost-${plan.id}-${date}`} class="plan-money">
                           {money(plan.amountMinor, plan.currency)}
@@ -235,6 +259,12 @@ function HomePlans(props: { snapshot: HomeSnapshot; onAdd: () => void }) {
   );
 }
 
+function planKind(plan: Plan) {
+  if (plan.hostedStatus === 'paused') return 'Mình chủ trì · Tạm dừng';
+  if (plan.hostedStatus === 'cancelled') return 'Mình chủ trì · Đã hủy';
+  return plan.hostedStatus ? 'Mình chủ trì' : 'Cá nhân';
+}
+
 function PlanDetails(props: { plan: Plan; onEdit: () => void; onDelete: () => void }) {
   let options!: HTMLDetailsElement;
   return (
@@ -246,37 +276,39 @@ function PlanDetails(props: { plan: Plan; onEdit: () => void; onDelete: () => vo
       <header class="plan-heading">
         <div>
           <h1>{props.plan.name}</h1>
-          <p class="plan-muted">Gói cá nhân</p>
+          <p class="plan-muted">{props.plan.hostedStatus ? planKind(props.plan) : 'Gói cá nhân'}</p>
         </div>
-        <details class="plan-options" ref={options}>
-          <summary class={secondary} aria-label="Tùy chọn gói" role="button">
-            <Icon name="options" />
-          </summary>
-          <div>
-            <button
-              type="button"
-              class="plan-delete-action"
-              onClick={() => {
-                options.open = false;
-                options.querySelector('summary')?.focus();
-                props.onDelete();
-              }}
-            >
-              Xóa gói
-            </button>
-          </div>
-        </details>
+        <Show when={!props.plan.hostedStatus}>
+          <details class="plan-options" ref={options}>
+            <summary class={secondary} aria-label="Tùy chọn gói" role="button">
+              <Icon name="options" />
+            </summary>
+            <div>
+              <button
+                type="button"
+                class="plan-delete-action"
+                onClick={() => {
+                  options.open = false;
+                  options.querySelector('summary')?.focus();
+                  props.onDelete();
+                }}
+              >
+                Xóa gói
+              </button>
+            </div>
+          </details>
+        </Show>
       </header>
       <dl class="plan-card plan-facts">
         <div>
-          <dt>Số tiền mỗi kỳ</dt>
+          <dt>{props.plan.hostedStatus ? 'Giá nhà cung cấp' : 'Số tiền mỗi kỳ'}</dt>
           <dd class="plan-money">
             {money(props.plan.amountMinor, props.plan.currency)}{' '}
             <small>{props.plan.currency}</small>
           </dd>
         </div>
         <div>
-          <dt>Chu kỳ</dt>
+          <dt>{props.plan.hostedStatus ? 'Chu kỳ nhà cung cấp' : 'Chu kỳ'}</dt>
           <dd>{cadenceLabel(props.plan.intervalMonths)}</dd>
         </div>
         <div>
@@ -299,6 +331,69 @@ function PlanDetails(props: { plan: Plan; onEdit: () => void; onDelete: () => vo
   );
 }
 
+// Expected dues only: no ledger of money sent, so no confirmation button.
+function JoinedPlanDetails(props: { plan: JoinedPlan; onEdit: () => void; onDelete: () => void }) {
+  let options!: HTMLDetailsElement;
+  return (
+    <>
+      <a href="/plans" class="plan-back">
+        <Icon name="back" />
+        Các gói
+      </a>
+      <header class="plan-heading">
+        <div>
+          <h1>{props.plan.name}</h1>
+          <p class="plan-muted">Góp với {props.plan.recipient.name}</p>
+        </div>
+        <details class="plan-options" ref={options}>
+          <summary class={secondary} aria-label="Tùy chọn gói" role="button">
+            <Icon name="options" />
+          </summary>
+          <div>
+            <button
+              type="button"
+              class="plan-delete-action"
+              onClick={() => {
+                options.open = false;
+                options.querySelector('summary')?.focus();
+                props.onDelete();
+              }}
+            >
+              Xóa gói
+            </button>
+          </div>
+        </details>
+      </header>
+      <dl class="plan-card plan-facts">
+        <div>
+          <dt>Phần mình góp mỗi kỳ</dt>
+          <dd class="plan-money">
+            {money(props.plan.amountMinor, props.plan.currency)}{' '}
+            <small>{props.plan.currency}</small>
+          </dd>
+        </div>
+        <div>
+          <dt>Chu kỳ</dt>
+          <dd>{cadenceLabel(props.plan.intervalMonths)}</dd>
+        </div>
+        <div>
+          <dt>Hạn góp đầu tiên</dt>
+          <dd>
+            <time datetime={props.plan.dueAnchor}>{formatCivilDate(props.plan.dueAnchor)}</time>
+          </dd>
+        </div>
+        <div>
+          <dt>Người nhận</dt>
+          <dd>{props.plan.recipient.name}</dd>
+        </div>
+      </dl>
+      <button type="button" class={secondary} onClick={() => props.onEdit()}>
+        Sửa gói
+      </button>
+    </>
+  );
+}
+
 export default function PlanWorkspace(props: {
   session: WorkspaceSession;
   view: 'home' | 'list' | 'detail';
@@ -311,20 +406,30 @@ export default function PlanWorkspace(props: {
     return name && name !== email ? name : email.split('@')[0] || 'bạn';
   };
   const [snapshot, setSnapshot] = createSignal<HomeSnapshot>();
+  const [contacts, setContacts] = createSignal<Contact[]>([]);
   const [loadFailed, setLoadFailed] = createSignal(false);
   const [dialog, setDialog] = createSignal<'add' | 'edit' | 'delete'>();
   const controller = new AbortController();
   const activePlan = () => snapshot()?.plans.find(({ id }) => id === props.planId);
+  const activeJoined = () => snapshot()?.joinedPlans.find(({ id }) => id === props.planId);
   const close = () => setDialog(undefined);
   const add = () => setDialog('add');
 
   async function load() {
     setLoadFailed(false);
     try {
-      const response = await fetch('/api/home', { cache: 'no-store', signal: controller.signal });
-      if (response.status === 401) return props.onSessionLost();
-      if (!response.ok) throw new Error('Home request failed');
-      setSnapshot(HomeSchema.parse(await response.json()));
+      const [home, book] = await Promise.all([
+        fetch('/api/home', { cache: 'no-store', signal: controller.signal }),
+        fetch('/api/contacts', { cache: 'no-store', signal: controller.signal }),
+      ]);
+      if (home.status === 401 || book.status === 401) return props.onSessionLost();
+      if (!home.ok || !book.ok) throw new Error('Workspace request failed');
+      setSnapshot(HomeSchema.parse(await home.json()));
+      setContacts(
+        ContactSchema.array()
+          .parse(await book.json())
+          .sort((a, b) => a.name.localeCompare(b.name, 'vi')),
+      );
     } catch {
       if (!controller.signal.aborted) setLoadFailed(true);
     }
@@ -335,7 +440,13 @@ export default function PlanWorkspace(props: {
     return () => controller.abort();
   });
 
-  async function save(input: PlanInput, id?: string): Promise<string | void> {
+  function rememberContact(contact: Contact) {
+    setContacts((current) =>
+      [...current, contact].sort((a, b) => a.name.localeCompare(b.name, 'vi')),
+    );
+  }
+
+  async function save(input: PlanCreate, id?: string): Promise<string | void> {
     try {
       const response = await fetch(id ? `/api${planHref(id)}` : '/api/plans', {
         method: id ? 'PUT' : 'POST',
@@ -356,6 +467,66 @@ export default function PlanWorkspace(props: {
       close();
       if (saved.id === props.planId) void load();
       else navigate(planHref(saved.id));
+    } catch {
+      return 'Chưa kết nối được. Kiểm tra kết nối rồi thử lại nhé.';
+    }
+  }
+
+  async function saveJoined(draft: JoinedPlanDraft, id?: string): Promise<string | void> {
+    try {
+      let recipientContactId = draft.recipientContactId;
+      if (!recipientContactId && draft.recipientName) {
+        const created = await fetch('/api/contacts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: draft.recipientName }),
+          signal: controller.signal,
+        });
+        if (created.status === 401) return props.onSessionLost();
+        if (created.status === 409) {
+          const { limit }: { limit?: number } = await created.json();
+          const maximum = typeof limit === 'number' ? ` ${limit} người` : '';
+          return `Danh bạ đã đủ${maximum} của Free. Chọn một người nhận có sẵn nhé.`;
+        }
+        if (!created.ok) return 'Chưa lưu được người nhận. Bạn thử lại nhé.';
+        const contact = ContactSchema.parse(await created.json());
+        rememberContact(contact);
+        recipientContactId = contact.id;
+      }
+      const response = await fetch(id ? `/api/joined-plans/${id}` : '/api/joined-plans', {
+        method: id ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...draft, recipientContactId }),
+        signal: controller.signal,
+      });
+      if (response.status === 401) return props.onSessionLost();
+      if (response.status === 409) {
+        const { limit }: { limit?: number } = await response.json();
+        const maximum = typeof limit === 'number' ? ` ${limit} gói` : '';
+        return `Bạn đã đạt giới hạn${maximum} của Free. Xóa một gói không dùng trước khi thêm gói mới.`;
+      }
+      if (response.status === 404)
+        return 'Gói hoặc người nhận này không còn trong danh sách. Hủy rồi tải lại trang.';
+      if (!response.ok) return 'Chưa lưu được gói. Bạn thử lại nhé.';
+      const saved = JoinedPlanSchema.parse(await response.json());
+      close();
+      if (saved.id === props.planId) void load();
+      else navigate(planHref(saved.id));
+    } catch {
+      return 'Chưa kết nối được. Kiểm tra kết nối rồi thử lại nhé.';
+    }
+  }
+
+  async function removeJoined(id: string) {
+    try {
+      const response = await fetch(`/api/joined-plans/${id}`, {
+        method: 'DELETE',
+        signal: controller.signal,
+      });
+      if (response.status === 401) return props.onSessionLost();
+      if (!response.ok && response.status !== 404) return 'Chưa xóa được gói. Bạn thử lại nhé.';
+      close();
+      navigate('/plans', { replace: true });
     } catch {
       return 'Chưa kết nối được. Kiểm tra kết nối rồi thử lại nhé.';
     }
@@ -447,18 +618,46 @@ export default function PlanWorkspace(props: {
                 <Switch>
                   <Match when={props.view === 'detail'}>
                     <Show
-                      when={activePlan()}
+                      when={activeJoined()}
                       fallback={
-                        <div class="plan-card plan-pad">
-                          <h1>Không tìm thấy gói</h1>
-                          <a class="plan-back" href="/plans">
-                            Về các gói
-                          </a>
-                        </div>
+                        <Show
+                          when={activePlan()}
+                          fallback={
+                            <div class="plan-card plan-pad">
+                              <h1>Không tìm thấy gói</h1>
+                              <a class="plan-back" href="/plans">
+                                Về các gói
+                              </a>
+                            </div>
+                          }
+                        >
+                          {(plan) => (
+                            <>
+                              <PlanDetails
+                                plan={plan()}
+                                onEdit={() => setDialog('edit')}
+                                onDelete={() => setDialog('delete')}
+                              />
+                              <Show when={plan().hostedStatus && plan().id} keyed>
+                                {(_id) => (
+                                  <HostedPlan
+                                    plan={plan()}
+                                    today={data().today}
+                                    ownerName={props.session.user.name || 'Bạn'}
+                                    contacts={contacts()}
+                                    onContact={rememberContact}
+                                    onSessionLost={props.onSessionLost}
+                                    onChange={() => void load()}
+                                  />
+                                )}
+                              </Show>
+                            </>
+                          )}
+                        </Show>
                       }
                     >
                       {(plan) => (
-                        <PlanDetails
+                        <JoinedPlanDetails
                           plan={plan()}
                           onEdit={() => setDialog('edit')}
                           onDelete={() => setDialog('delete')}
@@ -476,7 +675,7 @@ export default function PlanWorkspace(props: {
                           </p>
                         </Show>
                       </div>
-                      <Show when={data().plans.length}>
+                      <Show when={data().plans.length + data().joinedPlans.length}>
                         <button
                           class={[primary, 'plan-primary plan-header-add']}
                           type="button"
@@ -490,8 +689,8 @@ export default function PlanWorkspace(props: {
                     <Show
                       when={props.view === 'home'}
                       fallback={
-                        <Show when={data().plans.length} fallback={<EmptyPlans onAdd={add} />}>
-                          <PlanList plans={data().plans} today={data().today} />
+                        <Show when={planRows(data()).length} fallback={<EmptyPlans onAdd={add} />}>
+                          <PlanList plans={planRows(data())} today={data().today} />
                         </Show>
                       }
                     >
@@ -500,14 +699,33 @@ export default function PlanWorkspace(props: {
                   </Match>
                 </Switch>
                 <Show when={dialog() === 'add'}>
-                  <PlanEditor today={data().today} onSave={save} onClose={close} />
+                  <PlanEditor
+                    today={data().today}
+                    contacts={contacts()}
+                    onSave={(input) =>
+                      'dueAnchor' in input ? saveJoined(input) : save(input as PlanCreate)
+                    }
+                    onClose={close}
+                  />
                 </Show>
                 <Show when={dialog() === 'edit' && activePlan()}>
                   {(plan) => (
                     <PlanEditor
                       plan={plan()}
                       today={data().today}
-                      onSave={(input) => save(input, plan().id)}
+                      contacts={contacts()}
+                      onSave={(input) => save(input as PlanCreate, plan().id)}
+                      onClose={close}
+                    />
+                  )}
+                </Show>
+                <Show when={dialog() === 'edit' && activeJoined()}>
+                  {(plan) => (
+                    <PlanEditor
+                      joinedPlan={plan()}
+                      today={data().today}
+                      contacts={contacts()}
+                      onSave={(input) => saveJoined(input as JoinedPlanDraft, plan().id)}
                       onClose={close}
                     />
                   )}
@@ -515,8 +733,18 @@ export default function PlanWorkspace(props: {
                 <Show when={dialog() === 'delete' && activePlan()}>
                   {(plan) => (
                     <PlanDeletion
-                      plan={plan()}
+                      name={plan().name}
                       onDelete={() => remove(plan().id)}
+                      onClose={close}
+                    />
+                  )}
+                </Show>
+                <Show when={dialog() === 'delete' && activeJoined()}>
+                  {(plan) => (
+                    <PlanDeletion
+                      name={plan().name}
+                      joined
+                      onDelete={() => removeJoined(plan().id)}
                       onClose={close}
                     />
                   )}

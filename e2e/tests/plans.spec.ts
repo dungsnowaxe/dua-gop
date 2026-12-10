@@ -9,7 +9,7 @@ test('adds a personal plan, sees the Home total, then edits and deletes the plan
   await page.goto(await requestSignInLink(page, worker, ownerEmail));
   await page.getByRole('button', { name: 'Xác nhận đăng nhập' }).click();
   await page.getByRole('button', { name: 'Thêm gói đầu tiên' }).click();
-  const editor = page.getByRole('dialog', { name: 'Thêm gói cá nhân' });
+  const editor = page.getByRole('dialog', { name: 'Thêm gói' });
   await expect(editor).toBeVisible();
   const { top, bottom } = await editor.evaluate((element) => {
     const bounds = element.getBoundingClientRect();
