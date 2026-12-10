@@ -326,6 +326,33 @@
   white-space: nowrap;
 }
 
+.hosted-section {
+  display: grid;
+  gap: 0.625rem;
+  margin-top: 1.5rem;
+}
+.hosted-section .plan-section-heading {
+  margin-bottom: 0;
+}
+.hosted-period {
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.hosted-schedule,
+.hosted-seat .plan-row-title {
+  overflow-wrap: anywhere;
+}
+.hosted-stop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.plan-form-pair.plan-form-collection {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .plan-dialog {
   position: fixed;
   inset: auto 0 0;

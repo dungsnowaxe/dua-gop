@@ -1,5 +1,5 @@
 import { providerMonth, workspaceLimit } from '@duagop/core';
-import { PlanInputSchema } from '@duagop/shared';
+import { PlanCreateSchema, PlanInputSchema } from '@duagop/shared';
 import { Hono } from 'hono';
 import { requireOwner, type OwnerEnv } from './account-scope.ts';
 import { joinedPlansRepo } from './joined-plans-repo.ts';
@@ -40,7 +40,7 @@ plansRoutes.get('/plans/:id', requireOwner, async (c) => {
 });
 
 plansRoutes.post('/plans', requireOwner, async (c) => {
-  const parsed = PlanInputSchema.safeParse(await c.req.json().catch(() => null));
+  const parsed = PlanCreateSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'invalid_plan' }, 400);
   const scope = c.get('accountScope');
   const limit = workspaceLimit({ plan: scope.plan, status: scope.planStatus }, 'plans');

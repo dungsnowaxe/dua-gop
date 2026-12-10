@@ -25,16 +25,21 @@ export const HostingInputSchema = z.object({
   collectionAnchor: civilDate,
   cadence: z.enum(['monthly', 'match_billing']),
 });
+export const PlanCreateSchema = PlanInputSchema.extend({ hosting: HostingInputSchema.optional() });
+const hostingStatus = z.enum(['active', 'paused', 'cancelled']);
 export const StopHostingInputSchema = z.object({ status: z.enum(['paused', 'cancelled']) });
+const fixedTerms = z.strictObject({
+  joinedOn: civilDate,
+  share: z.literal('fixed'),
+  amountMinor: minorUnits.max(maxPlanAmountMinor),
+});
+const otherTerms = z.strictObject({ joinedOn: civilDate, share: z.enum(['equal', 'exempt']) });
+export const HostedTermsSchema = z.discriminatedUnion('share', [fixedTerms, otherTerms]);
 export const HostedMemberInputSchema = z.discriminatedUnion('share', [
-  z.strictObject({
-    contactId: z.uuid(),
-    joinedOn: civilDate,
-    share: z.literal('fixed'),
-    amountMinor: minorUnits.max(maxPlanAmountMinor),
-  }),
-  z.strictObject({ contactId: z.uuid(), joinedOn: civilDate, share: z.enum(['equal', 'exempt']) }),
+  fixedTerms.extend({ contactId: z.uuid() }),
+  otherTerms.extend({ contactId: z.uuid() }),
 ]);
+export type HostedTerms = z.infer<typeof HostedTermsSchema>;
 export const CollectionWindowSchema = z
   .object({ from: civilDate, to: civilDate })
   .refine(({ from, to }) => {
@@ -61,7 +66,32 @@ export const JoinedPlanSchema = JoinedPlanInputSchema.extend({
   recipient: ContactSchema,
 });
 
-export const PlanSchema = PlanInputSchema.extend({ id: z.uuid() });
+export const PlanSchema = PlanInputSchema.extend({
+  id: z.uuid(),
+  hostedStatus: hostingStatus.optional(),
+});
+const period = z.object({ startsOn: civilDate, providerStartsOn: civilDate });
+export const HostingDetailSchema = HostingInputSchema.extend({
+  status: hostingStatus,
+  stoppedOn: civilDate.nullable(),
+  members: z.array(
+    z.object({
+      id: z.uuid(),
+      contact: ContactSchema,
+      share: z.enum(['equal', 'fixed', 'exempt']),
+      amountMinor: minorUnits.nullable().optional(),
+      joinedOn: civilDate,
+    }),
+  ),
+  periods: z.array(
+    z.union([
+      period.extend({ hostMinor: minorUnits, dues: z.record(z.uuid(), minorUnits) }),
+      period.extend({ fixedOverBudgetMinor: minorUnits }),
+    ]),
+  ),
+});
+export type HostingDetail = z.infer<typeof HostingDetailSchema>;
+export type PlanCreate = z.infer<typeof PlanCreateSchema>;
 export const HomeSchema = z.object({
   today: civilDate,
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
