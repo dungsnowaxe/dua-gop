@@ -252,6 +252,20 @@ test('one owner can manage a personal plan; the other workspace cannot read or m
   expect((await request(path, a)).status).toBe(404);
 });
 
+test('creating a hosted plan stores its collection schedule in the same operation', async () => {
+  const owner = await signIn(bootstrap);
+  const hosting = { collectionAnchor: '2024-02-15', cadence: 'monthly' };
+  const created = await request('/plans', { ...owner, method: 'POST', body: { ...plan, hosting } });
+  expect(created.status).toBe(201);
+  const { id }: { id: string } = await created.json();
+  expect(await (await request('/plans', owner)).json()).toMatchObject([
+    { id, hostedStatus: 'active' },
+  ]);
+  expect(
+    await (await request(`/plans/${id}/hosting?from=2024-02-01&to=2024-03-01`, owner)).json(),
+  ).toMatchObject(hosting);
+});
+
 test('a hosted plan reuses only workspace contacts and preserves past dues when paused', async () => {
   const owner = await signIn(bootstrap);
   const other = await signIn(invited);

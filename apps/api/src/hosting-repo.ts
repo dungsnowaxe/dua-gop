@@ -5,6 +5,32 @@ import { drizzle } from 'drizzle-orm/d1';
 import type { AccountScope } from './account-scope.ts';
 import { contact, hostedMember, hostedPlan, subscription } from './db/schema.ts';
 
+export function insertHosting(
+  db: ReturnType<typeof drizzle>,
+  scope: AccountScope,
+  planId: string,
+  input: HostingInput,
+) {
+  const existing = db
+    .select({ id: hostedPlan.planId })
+    .from(hostedPlan)
+    .where(and(eq(hostedPlan.accountId, scope.id), eq(hostedPlan.planId, planId)));
+  const selection = db
+    .select({
+      accountId: subscription.accountId,
+      planId: subscription.id,
+      collectionAnchor: sql`${input.collectionAnchor}`.as('collection_anchor'),
+      cadence: sql`${input.cadence}`.as('cadence'),
+      status: sql`'active'`.as('status'),
+      stoppedOn: sql`NULL`.as('stopped_on'),
+    })
+    .from(subscription)
+    .where(
+      and(eq(subscription.accountId, scope.id), eq(subscription.id, planId), notExists(existing)),
+    );
+  return db.insert(hostedPlan).select(selection).returning({ planId: hostedPlan.planId });
+}
+
 export function hostingRepo(binding: D1Database, scope: AccountScope, planId: string) {
   const db = drizzle(binding);
   const ownedPlan = and(eq(subscription.accountId, scope.id), eq(subscription.id, planId));
@@ -57,23 +83,7 @@ export function hostingRepo(binding: D1Database, scope: AccountScope, planId: st
       );
     },
     async start(input: HostingInput) {
-      const existing = db.select({ id: hostedPlan.planId }).from(hostedPlan).where(ownedHosting);
-      const selection = db
-        .select({
-          accountId: subscription.accountId,
-          planId: subscription.id,
-          collectionAnchor: sql`${input.collectionAnchor}`.as('collection_anchor'),
-          cadence: sql`${input.cadence}`.as('cadence'),
-          status: sql`'active'`.as('status'),
-          stoppedOn: sql`NULL`.as('stopped_on'),
-        })
-        .from(subscription)
-        .where(and(ownedPlan, notExists(existing)));
-      const result = await db
-        .insert(hostedPlan)
-        .select(selection)
-        .returning({ planId: hostedPlan.planId })
-        .get();
+      const result = await insertHosting(db, scope, planId, input).get();
       if (result) return 'started';
       return (await settings.get()) ? 'already_hosted' : 'plan_not_found';
     },

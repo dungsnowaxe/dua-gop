@@ -1,11 +1,12 @@
 import {
+  HostingInputSchema,
   JoinedPlanInputSchema,
   maxPlanIntervalMonths,
   PlanInputSchema,
   type Contact,
   type JoinedPlan,
   type Plan,
-  type PlanInput,
+  type PlanCreate,
 } from '@duagop/shared';
 import type { JSX } from '@solidjs/web';
 import { createSignal, For, onSettled, Show } from 'solid-js';
@@ -33,7 +34,7 @@ type DialogProps = {
   children: JSX.Element;
 };
 
-function PlanDialog(props: DialogProps) {
+export function PlanDialog(props: DialogProps) {
   let dialog!: HTMLDialogElement;
   onSettled(() => {
     dialog.showModal();
@@ -57,7 +58,7 @@ function PlanDialog(props: DialogProps) {
   );
 }
 
-function readAmount(value: string, currency: string) {
+export function readAmount(value: string, currency: string) {
   if (currency === 'VND') return /^\d+$/.test(value) ? Number(value) : NaN;
   const match = /^(\d+)(?:[,.](\d{1,2}))?$/.exec(value);
   return match ? Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0')) : NaN;
@@ -68,7 +69,7 @@ type EditorProps = {
   joinedPlan?: JoinedPlan;
   today: string;
   contacts: Contact[];
-  onSave: (input: PlanInput | JoinedPlanDraft) => Promise<string | void>;
+  onSave: (input: PlanCreate | JoinedPlanDraft) => Promise<string | void>;
   onClose: () => void;
 };
 
@@ -77,14 +78,20 @@ export function PlanEditor(props: EditorProps) {
   const [error, setError] = createSignal('');
   const [choice, setChoice] = createSignal<string>();
   const [selectedCurrency, setCurrency] = createSignal<string>();
-  const [kindChoice, setKind] = createSignal<'personal' | 'joined'>();
+  const [kindChoice, setKind] = createSignal<'personal' | 'hosted' | 'joined'>();
+  const [collectionCadence, setCollectionCadence] = createSignal<string>();
+  const [renewalDate, setRenewalDate] = createSignal<string>();
+  const [collectionDate, setCollectionDate] = createSignal<string>();
+  const hostedEdit = () => Boolean(props.plan?.hostedStatus);
   const [recipientChoice, setRecipient] = createSignal<string>();
   const joined = () => props.joinedPlan !== undefined;
   const kind = () =>
     props.plan || props.joinedPlan
       ? joined()
         ? 'joined'
-        : 'personal'
+        : props.plan?.hostedStatus
+          ? 'hosted'
+          : 'personal'
       : (kindChoice() ?? 'personal');
   const contacts = () => props.contacts;
   const recipient = () =>
@@ -106,7 +113,13 @@ export function PlanEditor(props: EditorProps) {
       : '';
   };
   const title = () =>
-    props.joinedPlan ? 'Sửa gói mình tham gia' : props.plan ? 'Sửa gói cá nhân' : 'Thêm gói';
+    props.joinedPlan
+      ? 'Sửa gói mình tham gia'
+      : hostedEdit()
+        ? 'Sửa gói mình chủ trì'
+        : props.plan
+          ? 'Sửa gói cá nhân'
+          : 'Thêm gói';
 
   async function save(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
@@ -118,15 +131,19 @@ export function PlanEditor(props: EditorProps) {
     };
     const name = text('name');
     const amountMinor = readAmount(text('amount').trim(), currency());
-    if (kind() === 'personal') {
-      const parsed = PlanInputSchema.safeParse({
-        name,
-        amountMinor,
-        currency: currency(),
-        intervalMonths: Number(cadence() === 'custom' ? form.get('months') : cadence()),
-        renewalAnchor: form.get('renewal'),
-        paymentMethod: form.get('method'),
-      });
+    if (kind() !== 'joined') {
+      const parsed = PlanInputSchema.safeParse(
+        hostedEdit()
+          ? { ...props.plan, name, paymentMethod: form.get('method') }
+          : {
+              name,
+              amountMinor,
+              currency: currency(),
+              intervalMonths: Number(cadence() === 'custom' ? form.get('months') : cadence()),
+              renewalAnchor: form.get('renewal'),
+              paymentMethod: form.get('method'),
+            },
+      );
       if (!parsed.success) {
         setError(
           parsed.error.issues.some(({ path }) => path[0] === 'amountMinor')
@@ -135,7 +152,17 @@ export function PlanEditor(props: EditorProps) {
         );
         return;
       }
-      await submit(parsed.data);
+      if (kind() === 'hosted' && !hostedEdit()) {
+        const hosting = HostingInputSchema.safeParse({
+          collectionAnchor: form.get('collectionAnchor'),
+          cadence: form.get('collectionCadence'),
+        });
+        if (!hosting.success) {
+          setError('Kiểm tra chu kỳ góp và ngày bắt đầu góp.');
+          return;
+        }
+        await submit({ ...parsed.data, hosting: hosting.data });
+      } else await submit(parsed.data);
       return;
     }
     const recipientName = text('recipientName').trim();
@@ -165,7 +192,7 @@ export function PlanEditor(props: EditorProps) {
     });
   }
 
-  async function submit(input: PlanInput | JoinedPlanDraft) {
+  async function submit(input: PlanCreate | JoinedPlanDraft) {
     setPending(true);
     setError('');
     try {
@@ -186,9 +213,12 @@ export function PlanEditor(props: EditorProps) {
               <select
                 name="kind"
                 value={kind()}
-                onChange={(event) => setKind(event.currentTarget.value as 'personal' | 'joined')}
+                onChange={(event) =>
+                  setKind(event.currentTarget.value as 'personal' | 'hosted' | 'joined')
+                }
               >
                 <option value="personal">Cá nhân</option>
+                <option value="hosted">Mình chủ trì</option>
                 <option value="joined">Mình tham gia</option>
               </select>
             </label>
@@ -203,66 +233,68 @@ export function PlanEditor(props: EditorProps) {
               placeholder="Ví dụ: Spotify Premium"
             />
           </label>
-          <div class="plan-form-pair plan-form-price">
-            <label>
-              Số tiền
-              <input
-                name="amount"
-                required
-                inputmode={currency() === 'VND' ? 'numeric' : 'decimal'}
-                maxlength={16}
-                defaultValue={initialAmount()}
-                aria-describedby="amount-hint"
-              />
-            </label>
-            <label>
-              Tiền tệ
-              <select
-                name="currency"
-                value={currency()}
-                onChange={(event) => setCurrency(event.currentTarget.value)}
-              >
-                <option value="VND">VND</option>
-                <option value="USD">USD</option>
-              </select>
-            </label>
-          </div>
-          <p class="plan-field-hint" id="amount-hint">
-            {currency() === 'VND'
-              ? 'Nhập số nguyên, ví dụ 52000.'
-              : 'Tối đa hai chữ số thập phân, ví dụ 19,99.'}
-          </p>
-          <div class="plan-form-pair">
-            <label>
-              Chu kỳ
-              <select
-                name="cadence"
-                value={cadence()}
-                onChange={(event) => setChoice(event.currentTarget.value)}
-              >
-                <option value="1">Hàng tháng</option>
-                <option value="12">Hàng năm</option>
-                <option value="custom">Mỗi N tháng</option>
-              </select>
-            </label>
-            <Show when={cadence() === 'custom'}>
+          <Show when={!hostedEdit()}>
+            <div class="plan-form-pair plan-form-price">
               <label>
-                Số tháng
+                Số tiền
                 <input
-                  name="months"
-                  type="number"
-                  inputmode="numeric"
-                  min="1"
-                  max={maxPlanIntervalMonths}
-                  step="1"
+                  name="amount"
                   required
-                  defaultValue={interval()}
+                  inputmode={currency() === 'VND' ? 'numeric' : 'decimal'}
+                  maxlength={16}
+                  defaultValue={initialAmount()}
+                  aria-describedby="amount-hint"
                 />
               </label>
-            </Show>
-          </div>
+              <label>
+                Tiền tệ
+                <select
+                  name="currency"
+                  value={currency()}
+                  onChange={(event) => setCurrency(event.currentTarget.value)}
+                >
+                  <option value="VND">VND</option>
+                  <option value="USD">USD</option>
+                </select>
+              </label>
+            </div>
+            <p class="plan-field-hint" id="amount-hint">
+              {currency() === 'VND'
+                ? 'Nhập số nguyên, ví dụ 52000.'
+                : 'Tối đa hai chữ số thập phân, ví dụ 19,99.'}
+            </p>
+            <div class="plan-form-pair">
+              <label>
+                Chu kỳ
+                <select
+                  name="cadence"
+                  value={cadence()}
+                  onChange={(event) => setChoice(event.currentTarget.value)}
+                >
+                  <option value="1">Hàng tháng</option>
+                  <option value="12">Hàng năm</option>
+                  <option value="custom">Mỗi N tháng</option>
+                </select>
+              </label>
+              <Show when={cadence() === 'custom'}>
+                <label>
+                  Số tháng
+                  <input
+                    name="months"
+                    type="number"
+                    inputmode="numeric"
+                    min="1"
+                    max={maxPlanIntervalMonths}
+                    step="1"
+                    required
+                    defaultValue={interval()}
+                  />
+                </label>
+              </Show>
+            </div>
+          </Show>
           <Show
-            when={kind() === 'personal'}
+            when={kind() !== 'joined'}
             fallback={
               <>
                 <label>
@@ -305,17 +337,20 @@ export function PlanEditor(props: EditorProps) {
               </>
             }
           >
-            <label>
-              Ngày gia hạn
-              <input
-                name="renewal"
-                type="date"
-                required
-                min="0001-01-01"
-                max="9999-12-31"
-                defaultValue={props.plan?.renewalAnchor ?? props.today}
-              />
-            </label>
+            <Show when={!hostedEdit()}>
+              <label>
+                Ngày gia hạn
+                <input
+                  name="renewal"
+                  type="date"
+                  required
+                  min="0001-01-01"
+                  max="9999-12-31"
+                  value={renewalDate() ?? props.plan?.renewalAnchor ?? props.today}
+                  onInput={(event) => setRenewalDate(event.currentTarget.value)}
+                />
+              </label>
+            </Show>
             <label>
               Phương thức thanh toán
               <input
@@ -326,6 +361,34 @@ export function PlanEditor(props: EditorProps) {
                 placeholder="Ví dụ: Thẻ Visa"
               />
             </label>
+          </Show>
+          <Show when={kind() === 'hosted' && !hostedEdit()}>
+            <div class="plan-form-pair plan-form-collection">
+              <label>
+                Chu kỳ góp
+                <select
+                  name="collectionCadence"
+                  value={collectionCadence() ?? (cadence() === '12' ? 'monthly' : 'match_billing')}
+                  onChange={(event) => setCollectionCadence(event.currentTarget.value)}
+                >
+                  <option value="match_billing">Theo chu kỳ nhà cung cấp</option>
+                  <option value="monthly">Hàng tháng</option>
+                </select>
+              </label>
+              <label>
+                Ngày bắt đầu góp
+                <input
+                  name="collectionAnchor"
+                  type="date"
+                  required
+                  min="0001-01-01"
+                  max="9999-12-31"
+                  value={collectionDate() ?? renewalDate() ?? props.today}
+                  onInput={(event) => setCollectionDate(event.currentTarget.value)}
+                />
+              </label>
+            </div>
+            <p class="plan-field-hint">Hạn góp theo ngày này, độc lập với lịch gia hạn.</p>
           </Show>
         </fieldset>
         <Show when={error()}>
