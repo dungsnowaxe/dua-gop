@@ -1,5 +1,5 @@
 import { providerMonth, workspaceLimit } from '@duagop/core';
-import { PlanInputSchema } from '@duagop/shared';
+import { PlanCreateSchema, PlanInputSchema } from '@duagop/shared';
 import { Hono } from 'hono';
 import { requireOwner, type OwnerEnv } from './account-scope.ts';
 import { joinedPlansRepo } from './joined-plans-repo.ts';
@@ -40,7 +40,7 @@ plansRoutes.get('/plans/:id', requireOwner, async (c) => {
 });
 
 plansRoutes.post('/plans', requireOwner, async (c) => {
-  const parsed = PlanInputSchema.safeParse(await c.req.json().catch(() => null));
+  const parsed = PlanCreateSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'invalid_plan' }, 400);
   const scope = c.get('accountScope');
   const limit = workspaceLimit({ plan: scope.plan, status: scope.planStatus }, 'plans');
@@ -51,14 +51,20 @@ plansRoutes.post('/plans', requireOwner, async (c) => {
 plansRoutes.put('/plans/:id', requireOwner, async (c) => {
   const parsed = PlanInputSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'invalid_plan' }, 400);
-  const plan = await plansRepo(c.env.DB, c.get('accountScope')).update(
-    c.req.param('id'),
-    parsed.data,
-  );
-  return plan ? c.json(plan) : c.json({ error: 'plan_not_found' }, 404);
+  const repo = plansRepo(c.env.DB, c.get('accountScope'));
+  const id = c.req.param('id');
+  const plan = await repo.update(id, parsed.data);
+  if (plan) return c.json(plan);
+  return (await repo.get(id))
+    ? c.json({ error: 'hosted_schedule_locked' }, 409)
+    : c.json({ error: 'plan_not_found' }, 404);
 });
 
 plansRoutes.delete('/plans/:id', requireOwner, async (c) => {
-  const plan = await plansRepo(c.env.DB, c.get('accountScope')).removePersonal(c.req.param('id'));
-  return plan ? c.body(null, 204) : c.json({ error: 'plan_not_found' }, 404);
+  const repo = plansRepo(c.env.DB, c.get('accountScope'));
+  const id = c.req.param('id');
+  if (await repo.removePersonal(id)) return c.body(null, 204);
+  return (await repo.get(id))
+    ? c.json({ error: 'hosted_plan_cannot_be_deleted' }, 409)
+    : c.json({ error: 'plan_not_found' }, 404);
 });
