@@ -1,10 +1,10 @@
 import type { ParentProps } from 'solid-js';
-import { button, input } from '../../styled-system/recipes';
+import { buttonVariants, inputClass } from './ui';
 import './auth.css';
 
-export const primaryButton = `${button()} auth-button auth-primary`;
-export const secondaryButton = `${button({ variant: 'outline' })} auth-button auth-secondary`;
-export const emailInput = `${input()} auth-input`;
+export const primaryButton = `${buttonVariants({ block: true })} auth-button auth-primary`;
+export const secondaryButton = `${buttonVariants({ variant: 'outline', block: true })} auth-button auth-secondary`;
+export const emailInput = `${inputClass} auth-input`;
 
 export default function AuthLayout(props: ParentProps) {
   return (
