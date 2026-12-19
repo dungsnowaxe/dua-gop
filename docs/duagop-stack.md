@@ -337,6 +337,16 @@ Rules:
 - Refund on leave is `kind='refund'` plus voiding unused future `payment_period` rows, only after the owner confirms (v1 §3).
 - Waive settles a period with amount 0 and is visible in history. It is not the default.
 
+#### 5.2.1 As built for #7 (2026-12-19)
+
+Partial payments mean one period can be settled by several receipts, so the `one_live_settlement` index above does not fit. The shipped schema (migration `0007_contribution-receipts`) is:
+
+- `contribution_receipt`: the money received (`amount_minor > 0`, `received_on`, `method`, `idempotency_key` unique per account, `voided_at`). A void keeps the row.
+- `receipt_allocation`: one row per receipt and Collection period, with `fee_minor` frozen at write time and `allocated_minor ≤ fee_minor`.
+- `hosted_member.ledger_rev`: the race guard. A receipt batch first swaps the member's revision from the value it read to a new UUID, then inserts the receipt and allocations only where the revision equals its own UUID. A concurrent batch that read the same revision inserts nothing and the API returns `409 state_changed`. A replayed `idempotencyKey` returns the stored receipt.
+- Excess over the selected periods is refused with `409 excess_receipt` until Contribution credit ships (#9). Waive, refund and opening positions are not built yet.
+- `contributionStanding` in `@duagop/core` derives Paid-through, Next due, the amount owed through today, overdue days and the `paid | due_soon | due_today | overdue` status. Nothing is cached.
+
 ### 5.3 D1 fit and backups
 
 D1 is the decided database. `db.batch()` is one SQLite transaction. The database is single-threaded, which is what a ledger wants. Limits (10 GB / 500 MB on Free, 100 bound parameters, 2 MB/row) are far above this workload.

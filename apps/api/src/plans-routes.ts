@@ -3,17 +3,20 @@ import { PlanCreateSchema, PlanInputSchema } from '@duagop/shared';
 import { Hono } from 'hono';
 import { requireOwner, type OwnerEnv } from './account-scope.ts';
 import { joinedPlansRepo } from './joined-plans-repo.ts';
+import { ledgerRepo } from './ledger-repo.ts';
 import { plansRepo } from './plans-repo.ts';
 
 export const plansRoutes = new Hono<OwnerEnv>();
 
 plansRoutes.get('/home', requireOwner, async (c) => {
   const scope = c.get('accountScope');
-  const [plans, joinedPlans] = await Promise.all([
+  const now = new Date();
+  const { today, month } = providerMonth([], now, scope.timezone);
+  const [plans, joinedPlans, collection] = await Promise.all([
     plansRepo(c.env.DB, scope).list(),
     joinedPlansRepo(c.env.DB, scope).list(),
+    ledgerRepo(c.env.DB, scope).overview(today, month),
   ]);
-  const now = new Date();
   // Expected dues use the same clamped civil-date recurrence as provider
   // renewals, summed per currency without conversion.
   const hosted = providerMonth(plans, now, scope.timezone);
@@ -27,6 +30,7 @@ plansRoutes.get('/home', requireOwner, async (c) => {
     totals: { VND: hosted.totals.VND + dues.totals.VND, USD: hosted.totals.USD + dues.totals.USD },
     plans,
     joinedPlans,
+    collection,
   });
 });
 
