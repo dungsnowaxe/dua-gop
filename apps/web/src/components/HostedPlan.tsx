@@ -3,15 +3,20 @@ import {
   ContactSchema,
   HostedTermsSchema,
   HostingDetailSchema,
+  HostingLedgerSchema,
   type Contact,
   type HostedTerms,
   type HostingDetail,
+  type HostingLedger,
   type Plan,
+  type Receipt,
 } from '@duagop/shared';
 import { createMemo, createSignal, For, onSettled, Show } from 'solid-js';
 import { PlanDialog, primary, readAmount, secondary } from './PlanDialog';
-
 import { planMoney } from './plan-money';
+import { methodLabels, ReceiptSheet, type Payer } from './ReceiptSheet';
+import { StandingBadge } from './StandingBadge';
+import { Avatar, Badge, Button, Toast, type ToastMessage } from './ui';
 
 const shareLabels = { equal: 'Chia đều', fixed: 'Cố định', exempt: 'Miễn góp' };
 const stopLabels = { paused: 'Tạm dừng', cancelled: 'Hủy gói' };
@@ -30,13 +35,63 @@ export function HostedPlan(props: {
   onContact: (contact: Contact) => void;
   onChange: () => void;
   onSessionLost: () => void;
+  /** Open Ghi nhận for this member once the ledger loads (from an overdue entry). */
+  payMemberId?: string;
 }) {
   const [detail, setDetail] = createSignal<HostingDetail>();
+  const [ledger, setLedger] = createSignal<HostingLedger>();
+  const [paying, setPaying] = createSignal<{ memberId?: string }>();
+  const [toast, setToast] = createSignal<ToastMessage>();
+  const [voiding, setVoiding] = createSignal<Receipt>();
   const [error, setError] = createSignal(false);
   const [editing, setEditing] = createSignal(false);
   const [stopping, setStopping] = createSignal<'paused' | 'cancelled'>();
   const controller = new AbortController();
+  let openedFromLink = false;
   const path = () => `/api/plans/${props.plan.id}/hosting`;
+  const standing = (memberId: string) => ledger()?.standings[memberId];
+  const payers = (): Payer[] =>
+    members()
+      .filter(({ share }) => share !== 'exempt')
+      .map(({ id, contact }) => ({ id, name: contact.name, standing: standing(id) }));
+  const memberName = (memberId: string) =>
+    members().find(({ id }) => id === memberId)?.contact.name ?? 'Người góp';
+
+  function saved(receipt: Receipt, payer: Payer) {
+    setPaying(undefined);
+    setToast({
+      text: `Đã ghi ${amount(receipt.amountMinor)} của ${payer.name}`,
+      action: { label: 'Hoàn tác', run: () => void undo(receipt) },
+    });
+    void loadLedger().catch(() => setError(true));
+    props.onChange();
+  }
+
+  async function undo(receipt: Receipt) {
+    const message = await voidReceipt(receipt);
+    setToast(message ? { text: message } : { text: 'Đã hoàn tác khoản vừa ghi.' });
+  }
+
+  async function voidSelected(receipt: Receipt) {
+    const message = await voidReceipt(receipt);
+    if (!message) setVoiding(undefined);
+    return message;
+  }
+
+  async function voidReceipt(receipt: Receipt) {
+    try {
+      const response = await post(`${path()}/receipts/${receipt.id}/void`, {});
+      if (response.status === 401) {
+        props.onSessionLost();
+        return;
+      }
+      if (!response.ok && response.status !== 409) return 'Chưa hoàn tác được. Bạn thử lại nhé.';
+      await loadLedger();
+      props.onChange();
+    } catch {
+      return 'Chưa kết nối được. Kiểm tra kết nối rồi thử lại nhé.';
+    }
+  }
   const quote = createMemo(() => {
     const periods = detail()?.periods ?? [];
     return periods.find(({ startsOn }) => startsOn >= props.today) ?? periods.at(-1);
@@ -46,9 +101,29 @@ export function HostedPlan(props: {
     props.contacts.filter(({ id }) => !members().some(({ contact }) => contact.id === id));
   const amount = (value: number) => planMoney(value, props.plan.currency);
 
+  async function loadLedger() {
+    const response = await fetch(`${path()}/ledger`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (response.status === 401) return props.onSessionLost();
+    if (!response.ok) throw new Error('Ledger read failed');
+    setLedger(HostingLedgerSchema.parse(await response.json()));
+  }
+
   async function load() {
     setError(false);
     try {
+      void loadLedger()
+        .then(() => {
+          if (props.payMemberId && !paying() && !openedFromLink) {
+            openedFromLink = true;
+            setPaying({ memberId: props.payMemberId });
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setError(true);
+        });
       const from = shiftDate(props.today, -365);
       const query = new URLSearchParams({
         from,
@@ -131,15 +206,32 @@ export function HostedPlan(props: {
     props.onChange();
   }
 
+  const hostShare = () => {
+    const row = quote();
+    return row && 'hostMinor' in row ? amount(row.hostMinor) : '—';
+  };
+  const memberShare = (memberId: string) => {
+    const row = quote();
+    const owed = row && 'dues' in row ? row.dues[memberId] : undefined;
+    return owed === undefined ? '—' : amount(owed);
+  };
+
   return (
     <section class="hosted-section" aria-labelledby="contributors-title">
       <div class="plan-section-heading">
         <h2 id="contributors-title">Người góp</h2>
-        <Show when={detail()?.status === 'active' && !error()}>
-          <button type="button" class={secondary} onClick={() => setEditing(true)}>
-            Thêm người
-          </button>
-        </Show>
+        <div class="hosted-heading-actions">
+          <Show when={payers().length && ledger()}>
+            <Button size="sm" onClick={() => setPaying({})}>
+              Ghi nhận
+            </Button>
+          </Show>
+          <Show when={detail()?.status === 'active' && !error()}>
+            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+              Thêm người
+            </Button>
+          </Show>
+        </div>
       </div>
       <Show when={error()}>
         <div class="plan-card plan-pad">
@@ -183,45 +275,115 @@ export function HostedPlan(props: {
             </Show>
             <ul class="plan-card plan-rows">
               <li class="plan-row hosted-seat">
-                <span class="plan-initial" aria-hidden="true">
-                  {Array.from(props.ownerName)[0]?.toLocaleUpperCase('vi-VN')}
-                </span>
+                <Avatar name={props.ownerName} />
                 <span class="plan-row-title">
                   <strong>{props.ownerName}</strong>
-                  <small>Chủ gói</small>
+                  <small>Phần của mình</small>
                 </span>
-                <strong class="plan-money">
-                  {(() => {
-                    const row = quote();
-                    return row && 'hostMinor' in row ? amount(row.hostMinor) : '—';
-                  })()}
-                </strong>
+                <span class="hosted-seat-end">
+                  <strong class="plan-money">{hostShare()}</strong>
+                  <Badge variant="secondary">Chủ gói</Badge>
+                </span>
               </li>
               <For each={members()}>
                 {(member) => (
                   <li class="plan-row hosted-seat">
-                    <span class="plan-initial" aria-hidden="true">
-                      {Array.from(member.contact.name)[0]?.toLocaleUpperCase('vi-VN')}
-                    </span>
+                    <Avatar name={member.contact.name} />
                     <span class="plan-row-title">
                       <strong>{member.contact.name}</strong>
                       <small>
-                        {shareLabels[member.share]} · Từ {formatCivilDate(member.joinedOn)}
+                        <Show
+                          when={member.share !== 'exempt' && standing(member.id)}
+                          fallback={
+                            <>
+                              {shareLabels[member.share]} · Từ {formatCivilDate(member.joinedOn)}
+                            </>
+                          }
+                        >
+                          {(current) => (
+                            <Show
+                              when={current().paidThrough}
+                              fallback={<>Chưa góp kỳ nào · {shareLabels[member.share]}</>}
+                            >
+                              {(date) => <>Đã trả đến {formatCivilDate(date())}</>}
+                            </Show>
+                          )}
+                        </Show>
                       </small>
                     </span>
-                    <strong class="plan-money">
-                      {(() => {
-                        const row = quote();
-                        const owed = row && 'dues' in row ? row.dues[member.id] : undefined;
-                        return owed === undefined ? '—' : amount(owed);
-                      })()}
-                    </strong>
+                    <span class="hosted-seat-end">
+                      <strong class="plan-money">{memberShare(member.id)}</strong>
+                      <Show
+                        when={member.share !== 'exempt' && standing(member.id)}
+                        fallback={
+                          <Show when={member.share === 'exempt'}>
+                            <Badge variant="outline">Miễn góp</Badge>
+                          </Show>
+                        }
+                      >
+                        {(current) => <StandingBadge standing={current()} />}
+                      </Show>
+                    </span>
+                    <Show
+                      when={
+                        member.share !== 'exempt' &&
+                        standing(member.id) &&
+                        standing(member.id)?.status !== 'paid'
+                      }
+                    >
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        class="hosted-seat-pay"
+                        aria-label={`Ghi nhận ${member.contact.name}`}
+                        onClick={() => setPaying({ memberId: member.id })}
+                      >
+                        Ghi nhận
+                      </Button>
+                    </Show>
                   </li>
                 )}
               </For>
             </ul>
             <Show when={!members().length && hosting().status === 'active'}>
               <p class="plan-muted">Chưa có người góp. Thêm liên hệ để chia tiền gói này.</p>
+            </Show>
+            <Show when={ledger()?.receipts.length}>
+              <section class="hosted-history" aria-labelledby="receipts-title">
+                <h3 id="receipts-title">Lịch sử góp</h3>
+                <ul class="plan-card plan-rows">
+                  <For each={ledger()?.receipts}>
+                    {(receipt) => (
+                      <li class="plan-row receipt-row" data-voided={receipt.voided || undefined}>
+                        <Avatar name={memberName(receipt.memberId)} />
+                        <span class="plan-row-title">
+                          <strong>{memberName(receipt.memberId)}</strong>
+                          <small>
+                            {formatCivilDate(receipt.receivedOn)} · {receipt.periods.length} kỳ ·{' '}
+                            {methodLabels[receipt.method]}
+                          </small>
+                        </span>
+                        <span class="hosted-seat-end">
+                          <strong class="plan-money">{amount(receipt.amountMinor)}</strong>
+                          <Show
+                            when={!receipt.voided}
+                            fallback={<Badge variant="outline">Đã hủy</Badge>}
+                          >
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Hủy khoản ${amount(receipt.amountMinor)} của ${memberName(receipt.memberId)}`}
+                              onClick={() => setVoiding(receipt)}
+                            >
+                              Hủy
+                            </Button>
+                          </Show>
+                        </span>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </section>
             </Show>
             <Show when={hosting().status === 'active'}>
               <div class="hosted-stop-actions">
@@ -235,6 +397,31 @@ export function HostedPlan(props: {
             </Show>
           </>
         )}
+      </Show>
+      <Show when={paying() && ledger()}>
+        <ReceiptSheet
+          planId={props.plan.id}
+          planName={props.plan.name}
+          currency={props.plan.currency}
+          today={ledger()?.today ?? props.today}
+          payers={payers()}
+          memberId={paying()?.memberId}
+          onSaved={saved}
+          onClose={() => setPaying(undefined)}
+          onSessionLost={props.onSessionLost}
+        />
+      </Show>
+      <Show when={voiding()}>
+        {(receipt) => (
+          <VoidDialog
+            label={`${amount(receipt().amountMinor)} của ${memberName(receipt().memberId)}`}
+            onVoid={() => voidSelected(receipt())}
+            onClose={() => setVoiding(undefined)}
+          />
+        )}
+      </Show>
+      <Show when={toast()} keyed>
+        {(message) => <Toast message={message} onDismiss={() => setToast(undefined)} />}
       </Show>
       <Show when={editing()}>
         <MemberEditor
@@ -256,6 +443,43 @@ export function HostedPlan(props: {
         )}
       </Show>
     </section>
+  );
+}
+
+function VoidDialog(props: {
+  label: string;
+  onVoid: () => Promise<string | void>;
+  onClose: () => void;
+}) {
+  const [pending, setPending] = createSignal(false);
+  const [error, setError] = createSignal('');
+  async function confirm() {
+    setPending(true);
+    setError('');
+    const message = await props.onVoid();
+    if (message) setError(message);
+    setPending(false);
+  }
+  return (
+    <PlanDialog title="Hủy khoản góp này?" pending={pending()} onClose={props.onClose}>
+      <p>
+        Khoản {props.label} sẽ không còn tính vào các kỳ đã góp. Dòng này vẫn nằm trong lịch sử với
+        nhãn Đã hủy.
+      </p>
+      <Show when={error()}>
+        <p class="plan-error" role="alert">
+          {error()}
+        </p>
+      </Show>
+      <div class="plan-dialog-actions">
+        <Button variant="outline" disabled={pending()} onClick={() => props.onClose()}>
+          Quay lại
+        </Button>
+        <Button variant="destructive" disabled={pending()} onClick={() => void confirm()}>
+          {pending() ? 'Đang hủy…' : 'Hủy khoản này'}
+        </Button>
+      </div>
+    </PlanDialog>
   );
 }
 
