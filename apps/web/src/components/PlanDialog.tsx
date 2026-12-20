@@ -10,10 +10,10 @@ import {
 } from '@duagop/shared';
 import type { JSX } from '@solidjs/web';
 import { createSignal, For, onSettled, Show } from 'solid-js';
-import { buttonVariants } from './ui';
+import { button } from '../../styled-system/recipes';
 
-export const primary = buttonVariants();
-export const secondary = buttonVariants({ variant: 'outline' });
+export const primary = button({ variant: 'solid', size: 'md' });
+export const secondary = button({ variant: 'outline', size: 'md' });
 
 // A joined plan draft whose recipient may still need to be created.
 const JoinedDraftSchema = JoinedPlanInputSchema.omit({ recipientContactId: true });

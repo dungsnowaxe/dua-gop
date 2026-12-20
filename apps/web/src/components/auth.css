@@ -1,8 +1,14 @@
 .auth-layout {
+  --paper: #f8f4e8;
+  --ink: #2d2219;
+  --muted: #625344;
+  --line: #d9cdb6;
+  --pepper: #ae3e13;
+  --pepper-dark: #86300e;
   min-height: 100svh;
   display: grid;
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--paper);
+  color: var(--ink);
   font-family: system-ui, sans-serif;
   line-height: 1.5;
 }
@@ -41,7 +47,7 @@
 .auth-privacy {
   margin-top: 1.5rem;
   font-size: 0.875rem;
-  color: var(--muted-foreground);
+  color: var(--muted);
 }
 .auth-actions {
   display: grid;
@@ -56,17 +62,17 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  color: var(--muted-foreground);
+  color: var(--muted);
   font-size: 0.875rem;
 }
 .auth-divider::before,
 .auth-divider::after {
   content: '';
   flex: 1;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 .auth-owner {
-  color: var(--muted-foreground);
+  color: var(--muted);
 }
 .auth-label {
   font-weight: 650;
@@ -81,13 +87,13 @@
 .auth-layout .auth-input {
   min-height: 3rem;
   background: #fffdf7;
-  color: var(--foreground);
-  border: 1px solid var(--input);
+  color: var(--ink);
+  border: 1px solid var(--line);
   border-radius: 0.75rem;
   font-size: 1rem;
 }
 .auth-input::placeholder {
-  color: var(--muted-foreground);
+  color: var(--muted);
 }
 
 .auth-layout .auth-button {
@@ -107,12 +113,12 @@
 }
 .auth-layout .auth-primary {
   color: white;
-  background: var(--primary);
+  background: var(--pepper);
 }
 .auth-layout .auth-secondary {
-  color: var(--foreground);
+  color: var(--ink);
   background: #fffdf7;
-  border: 1px solid var(--input);
+  border: 1px solid var(--line);
 }
 .auth-layout .auth-button:active:not(:disabled) {
   filter: brightness(0.91);
@@ -121,7 +127,7 @@
   opacity: 0.65;
 }
 .auth-layout :is(button, input, a):focus-visible {
-  outline: 2px solid var(--primary-hover);
+  outline: 2px solid var(--pepper-dark);
   outline-offset: 3px;
 }
 
@@ -129,7 +135,7 @@
   justify-self: center;
   min-height: 2.75rem;
   padding-inline: 0.5rem;
-  color: var(--primary-hover);
+  color: var(--pepper-dark);
   text-decoration: underline;
   text-underline-offset: 0.2em;
   touch-action: manipulation;
@@ -144,7 +150,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .auth-layout .auth-primary:hover:not(:disabled) {
-    background: var(--primary-hover);
+    background: var(--pepper-dark);
   }
   .auth-layout .auth-secondary:hover:not(:disabled) {
     background: #f4ead4;

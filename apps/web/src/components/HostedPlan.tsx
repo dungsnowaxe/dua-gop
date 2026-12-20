@@ -15,8 +15,13 @@ import { createMemo, createSignal, For, onSettled, Show } from 'solid-js';
 import { PlanDialog, primary, readAmount, secondary } from './PlanDialog';
 import { planMoney } from './plan-money';
 import { methodLabels, ReceiptSheet, type Payer } from './ReceiptSheet';
-import { StandingBadge } from './StandingBadge';
-import { Avatar, Badge, Button, Toast, type ToastMessage } from './ui';
+import { Initial, StandingBadge, Tag } from './StandingBadge';
+import { Toast, type ToastMessage } from './Toast';
+import { button } from '../../styled-system/recipes';
+
+const small = button({ size: 'sm' });
+const smallOutline = button({ variant: 'outline', size: 'sm' });
+const smallGhost = button({ variant: 'ghost', size: 'sm' });
 
 const shareLabels = { equal: 'Chia đều', fixed: 'Cố định', exempt: 'Miễn góp' };
 const stopLabels = { paused: 'Tạm dừng', cancelled: 'Hủy gói' };
@@ -222,14 +227,14 @@ export function HostedPlan(props: {
         <h2 id="contributors-title">Người góp</h2>
         <div class="hosted-heading-actions">
           <Show when={payers().length && ledger()}>
-            <Button size="sm" onClick={() => setPaying({})}>
+            <button type="button" class={[small, 'plan-primary']} onClick={() => setPaying({})}>
               Ghi nhận
-            </Button>
+            </button>
           </Show>
           <Show when={detail()?.status === 'active' && !error()}>
-            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+            <button type="button" class={smallOutline} onClick={() => setEditing(true)}>
               Thêm người
-            </Button>
+            </button>
           </Show>
         </div>
       </div>
@@ -275,20 +280,20 @@ export function HostedPlan(props: {
             </Show>
             <ul class="plan-card plan-rows">
               <li class="plan-row hosted-seat">
-                <Avatar name={props.ownerName} />
+                <Initial name={props.ownerName} />
                 <span class="plan-row-title">
                   <strong>{props.ownerName}</strong>
                   <small>Phần của mình</small>
                 </span>
                 <span class="hosted-seat-end">
                   <strong class="plan-money">{hostShare()}</strong>
-                  <Badge variant="secondary">Chủ gói</Badge>
+                  <Tag tone="host">Chủ gói</Tag>
                 </span>
               </li>
               <For each={members()}>
                 {(member) => (
                   <li class="plan-row hosted-seat">
-                    <Avatar name={member.contact.name} />
+                    <Initial name={member.contact.name} />
                     <span class="plan-row-title">
                       <strong>{member.contact.name}</strong>
                       <small>
@@ -317,7 +322,7 @@ export function HostedPlan(props: {
                         when={member.share !== 'exempt' && standing(member.id)}
                         fallback={
                           <Show when={member.share === 'exempt'}>
-                            <Badge variant="outline">Miễn góp</Badge>
+                            <Tag tone="muted">Miễn góp</Tag>
                           </Show>
                         }
                       >
@@ -331,15 +336,14 @@ export function HostedPlan(props: {
                         standing(member.id)?.status !== 'paid'
                       }
                     >
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        class="hosted-seat-pay"
+                      <button
+                        type="button"
+                        class={[smallOutline, 'hosted-seat-pay']}
                         aria-label={`Ghi nhận ${member.contact.name}`}
                         onClick={() => setPaying({ memberId: member.id })}
                       >
                         Ghi nhận
-                      </Button>
+                      </button>
                     </Show>
                   </li>
                 )}
@@ -355,7 +359,7 @@ export function HostedPlan(props: {
                   <For each={ledger()?.receipts}>
                     {(receipt) => (
                       <li class="plan-row receipt-row" data-voided={receipt.voided || undefined}>
-                        <Avatar name={memberName(receipt.memberId)} />
+                        <Initial name={memberName(receipt.memberId)} />
                         <span class="plan-row-title">
                           <strong>{memberName(receipt.memberId)}</strong>
                           <small>
@@ -365,18 +369,15 @@ export function HostedPlan(props: {
                         </span>
                         <span class="hosted-seat-end">
                           <strong class="plan-money">{amount(receipt.amountMinor)}</strong>
-                          <Show
-                            when={!receipt.voided}
-                            fallback={<Badge variant="outline">Đã hủy</Badge>}
-                          >
-                            <Button
-                              size="sm"
-                              variant="ghost"
+                          <Show when={!receipt.voided} fallback={<Tag tone="muted">Đã hủy</Tag>}>
+                            <button
+                              type="button"
+                              class={smallGhost}
                               aria-label={`Hủy khoản ${amount(receipt.amountMinor)} của ${memberName(receipt.memberId)}`}
                               onClick={() => setVoiding(receipt)}
                             >
                               Hủy
-                            </Button>
+                            </button>
                           </Show>
                         </span>
                       </li>
@@ -472,12 +473,22 @@ function VoidDialog(props: {
         </p>
       </Show>
       <div class="plan-dialog-actions">
-        <Button variant="outline" disabled={pending()} onClick={() => props.onClose()}>
+        <button
+          type="button"
+          class={secondary}
+          disabled={pending()}
+          onClick={() => props.onClose()}
+        >
           Quay lại
-        </Button>
-        <Button variant="destructive" disabled={pending()} onClick={() => void confirm()}>
+        </button>
+        <button
+          type="button"
+          class={[primary, 'plan-danger']}
+          disabled={pending()}
+          onClick={() => void confirm()}
+        >
           {pending() ? 'Đang hủy…' : 'Hủy khoản này'}
-        </Button>
+        </button>
       </div>
     </PlanDialog>
   );

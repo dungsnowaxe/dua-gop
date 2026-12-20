@@ -16,7 +16,8 @@ import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from 's
 import { HostedPlan } from './HostedPlan';
 import { JoinedPlanDraft, PlanDeletion, PlanEditor, primary, secondary } from './PlanDialog';
 import { planMoney as money } from './plan-money';
-import { Badge, ToggleGroup } from './ui';
+import { ChoiceChips } from './ChoiceChips';
+import { Tag } from './StandingBadge';
 import './plans.css';
 
 const cadenceLabel = (months: number) =>
@@ -145,7 +146,7 @@ function OverdueCard(props: { overdue: Collection['overdue'] }) {
     <section class="plan-card plan-overdue" aria-labelledby="overdue-title">
       <header>
         <h2 id="overdue-title">
-          Quá hạn <Badge variant="destructive">{props.overdue.length}</Badge>
+          Quá hạn <Tag tone="overdue">{props.overdue.length}</Tag>
         </h2>
         <span class="plan-money">
           Tổng <Show when={totals().VND || !totals().USD}>{money(totals().VND, 'VND')}</Show>
@@ -207,7 +208,7 @@ function FilteredPlans(props: { plans: PlanRow[]; today: string }) {
     });
   return (
     <>
-      <ToggleGroup label="Lọc gói" value={filter()} options={filters} onChange={setFilter} />
+      <ChoiceChips label="Lọc gói" value={filter()} options={filters} onChange={setFilter} />
       <Show
         when={visible().length}
         fallback={<p class="plan-card plan-pad plan-muted">Không có gói nào trong mục này.</p>}

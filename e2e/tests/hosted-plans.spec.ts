@@ -51,13 +51,11 @@ test('creates a hosted plan, reuses a contact, and shows that contact’s share'
   await expect(contributors).toContainText('Quá 2 ngày');
   await contributors.getByRole('button', { name: 'Ghi nhận Chị Lan' }).click();
   const receipt = page.getByRole('dialog', { name: 'Ghi nhận tiền góp' });
-  await expect(receipt.getByRole('radio', { name: '1', exact: true })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
+  await expect(receipt.getByRole('radio', { name: '1', exact: true })).toBeChecked();
   await expect(receipt.getByRole('list', { name: 'Các kỳ sẽ ghi' })).toContainText('50.000đ');
   await expect(receipt.getByLabel('Số tiền nhận')).toHaveValue('50000');
-  await receipt.getByRole('radio', { name: 'Tiền mặt' }).click();
+  await receipt.getByText('Tiền mặt', { exact: true }).click();
+  await expect(receipt.getByRole('radio', { name: 'Tiền mặt' })).toBeChecked();
   await expect(receipt).toContainText('Sau lần này: trả đến');
   await receipt.getByRole('button', { name: 'Đã nhận' }).click();
   await expect(

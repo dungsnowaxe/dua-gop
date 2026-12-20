@@ -8,10 +8,10 @@ import {
   type Standing,
 } from '@duagop/shared';
 import { createEffect, createSignal, For, Show } from 'solid-js';
-import { PlanDialog, readAmount } from './PlanDialog';
+import { ChoiceChips } from './ChoiceChips';
+import { PlanDialog, primary, readAmount, secondary } from './PlanDialog';
 import { planMoney } from './plan-money';
-import { Avatar, Badge, Button, inputClass, ToggleGroup } from './ui';
-import { StandingBadge } from './StandingBadge';
+import { Initial, StandingBadge, Tag } from './StandingBadge';
 
 export const methodLabels: Record<ReceiptMethod, string> = {
   vietqr: 'VietQR',
@@ -200,7 +200,7 @@ export function ReceiptSheet(props: {
             }
           >
             <div class="receipt-payer">
-              <Avatar name={payer()?.name ?? ''} />
+              <Initial name={payer()?.name ?? ''} />
               <span>
                 <strong>{payer()?.name}</strong>
                 <small>{props.planName}</small>
@@ -212,7 +212,7 @@ export function ReceiptSheet(props: {
           </Show>
           <div class="receipt-field">
             <span class="receipt-label">Góp mấy kỳ?</span>
-            <ToggleGroup
+            <ChoiceChips
               label="Góp mấy kỳ?"
               value={countChoice()}
               options={[
@@ -229,7 +229,6 @@ export function ReceiptSheet(props: {
             <label>
               Số kỳ
               <input
-                class={inputClass}
                 inputmode="numeric"
                 maxlength={2}
                 value={customCount() || (choice() ? '' : String(defaultCount()))}
@@ -284,7 +283,6 @@ export function ReceiptSheet(props: {
             Số tiền nhận
             <span class="receipt-amount">
               <input
-                class={inputClass}
                 name="amount"
                 inputmode={props.currency === 'VND' ? 'numeric' : 'decimal'}
                 maxlength={16}
@@ -297,7 +295,6 @@ export function ReceiptSheet(props: {
           <label>
             Ngày nhận
             <input
-              class={inputClass}
               type="date"
               value={receivedOn() ?? props.today}
               max={props.today}
@@ -307,7 +304,7 @@ export function ReceiptSheet(props: {
           </label>
           <div class="receipt-field">
             <span class="receipt-label">Hình thức</span>
-            <ToggleGroup
+            <ChoiceChips
               label="Hình thức"
               value={method()}
               options={(Object.keys(methodLabels) as ReceiptMethod[]).map((value) => ({
@@ -328,7 +325,7 @@ export function ReceiptSheet(props: {
               </Show>
               <Show when={amountMinor() < outstanding() && amountMinor() > 0}>
                 {' '}
-                <Badge variant="warning">còn thiếu {money(outstanding() - amountMinor())}</Badge>
+                <Tag tone="due">còn thiếu {money(outstanding() - amountMinor())}</Tag>
               </Show>
             </p>
           </Show>
@@ -339,12 +336,21 @@ export function ReceiptSheet(props: {
           </p>
         </Show>
         <div class="plan-dialog-actions">
-          <Button variant="outline" disabled={pending()} onClick={() => props.onClose()}>
+          <button
+            type="button"
+            class={secondary}
+            disabled={pending()}
+            onClick={() => props.onClose()}
+          >
             Hủy
-          </Button>
-          <Button type="submit" disabled={pending() || !preview()}>
+          </button>
+          <button
+            type="submit"
+            class={[primary, 'plan-primary']}
+            disabled={pending() || !preview()}
+          >
             {pending() ? 'Đang ghi…' : 'Đã nhận'}
-          </Button>
+          </button>
         </div>
       </form>
     </PlanDialog>
