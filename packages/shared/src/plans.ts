@@ -60,6 +60,64 @@ export const ReceiptPreviewInputSchema = z.object({
     .pipe(minorUnits),
 });
 
+export const ReceiptMethodSchema = z.enum(['vietqr', 'bank', 'cash', 'other']);
+export const ReceiptInputSchema = z.object({
+  count: z.number().int().min(1).max(60),
+  receivedMinor: z.number().int().min(1).max(maxPlanAmountMinor),
+  receivedOn: civilDate,
+  method: ReceiptMethodSchema,
+  note: z.string().trim().max(200).optional(),
+  idempotencyKey: z.uuid(),
+});
+const contributionStatus = z.enum(['paid', 'due_soon', 'due_today', 'overdue']);
+export const StandingSchema = z.object({
+  paidThrough: civilDate.nullable(),
+  nextDue: civilDate.nullable(),
+  owedMinor: minorUnits,
+  duePeriods: z.number().int().nonnegative(),
+  overdueDays: z.number().int().nonnegative(),
+  status: contributionStatus,
+});
+export const ReceiptSchema = z.object({
+  id: z.uuid(),
+  memberId: z.uuid(),
+  amountMinor: minorUnits,
+  currency,
+  receivedOn: civilDate,
+  method: ReceiptMethodSchema,
+  note: z.string().nullable(),
+  voided: z.boolean(),
+  periods: z.array(z.object({ startsOn: civilDate, allocatedMinor: minorUnits })),
+});
+export const HostingLedgerSchema = z.object({
+  today: civilDate,
+  standings: z.record(z.uuid(), StandingSchema),
+  receipts: z.array(ReceiptSchema),
+});
+export const ReceiptPreviewSchema = z.object({
+  currency,
+  openPeriods: z.number().int().nonnegative(),
+  periods: z.array(
+    z.object({
+      startsOn: civilDate,
+      endsOn: civilDate,
+      feeMinor: minorUnits,
+      allocatedMinor: minorUnits,
+      remainingMinor: minorUnits,
+    }),
+  ),
+  unallocatedMinor: minorUnits,
+  paidThrough: civilDate.nullable(),
+  nextDue: civilDate.nullable(),
+});
+export type ReceiptPreview = z.infer<typeof ReceiptPreviewSchema>;
+export const ReceiptResultSchema = z.object({ receipt: ReceiptSchema, standing: StandingSchema });
+
+export type ReceiptInput = z.infer<typeof ReceiptInputSchema>;
+export type ReceiptMethod = z.infer<typeof ReceiptMethodSchema>;
+export type Standing = z.infer<typeof StandingSchema>;
+export type Receipt = z.infer<typeof ReceiptSchema>;
+export type HostingLedger = z.infer<typeof HostingLedgerSchema>;
 export type HostingInput = z.infer<typeof HostingInputSchema>;
 export type StopHostingInput = z.infer<typeof StopHostingInputSchema>;
 export type HostedMemberInput = z.infer<typeof HostedMemberInputSchema>;
@@ -111,6 +169,25 @@ export const HomeSchema = z.object({
   totals: z.object({ VND: minorUnits, USD: minorUnits }),
   plans: z.array(PlanSchema),
   joinedPlans: z.array(JoinedPlanSchema),
+  collection: z.object({
+    /** Outstanding on periods starting this month, plus older arrears. */
+    owed: z.object({ VND: minorUnits, USD: minorUnits }),
+    /** Money actually received this month, by paid date. */
+    collected: z.object({ VND: minorUnits, USD: minorUnits }),
+    overdue: z.array(
+      z.object({
+        planId: z.uuid(),
+        planName: z.string(),
+        memberId: z.uuid(),
+        name: z.string(),
+        currency,
+        owedMinor: minorUnits,
+        overdueDays: z.number().int().positive(),
+      }),
+    ),
+    /** Contributor statuses per hosted plan, for the "2/4 đã góp" summary. */
+    plans: z.record(z.uuid(), z.array(contributionStatus)),
+  }),
 });
 
 export type ContactInput = z.infer<typeof ContactInputSchema>;

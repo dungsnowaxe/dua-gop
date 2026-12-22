@@ -35,7 +35,9 @@ const observedDB = new Proxy(env.DB, {
       return (sql: string) => {
         const query = sql.replaceAll('"', '');
         if (
-          /\b(subscription|joined_plan|contact)\b/i.test(query) &&
+          /\b(subscription|joined_plan|contact|contribution_receipt|receipt_allocation)\b/i.test(
+            query,
+          ) &&
           !/\bwhere\b[^;]*\baccount_id\s*=\s*\?/i.test(query)
         ) {
           unscopedStatements.push(sql);
@@ -510,4 +512,176 @@ test('joined plans share the Free 20-plan cap with hosted plans, without a conta
   expect(blocked.status).toBe(409);
   expect(await blocked.json()).toEqual({ error: 'plan_limit', limit: 20 });
   expect((await add(free.cookie)).status).toBe(409);
+});
+
+function monthStart(date: string, offset: number) {
+  const [year = 0, month = 1] = date.split('-').map(Number);
+  const index = year * 12 + month - 1 + offset;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}-01`;
+}
+
+function dayBefore(date: string) {
+  const utc = new Date(`${date}T00:00:00Z`);
+  utc.setUTCDate(utc.getUTCDate() - 1);
+  return utc.toISOString().slice(0, 10);
+}
+
+async function hostedLedger(owner: { cookie: string }) {
+  const { today }: { today: string } = await (await request('/home', owner)).json();
+  const anchor = monthStart(today, -2);
+  const created = await request('/plans', {
+    ...owner,
+    method: 'POST',
+    body: {
+      ...plan,
+      amountMinor: 104000,
+      renewalAnchor: anchor,
+      hosting: { collectionAnchor: anchor, cadence: 'monthly' },
+    },
+  });
+  const { id }: { id: string } = await created.json();
+  const { id: contactId }: { id: string } = await (await addContact(owner.cookie)).json();
+  const member = await request(`/plans/${id}/hosting/members`, {
+    ...owner,
+    method: 'POST',
+    body: { contactId, share: 'equal', joinedOn: anchor },
+  });
+  const { id: memberId }: { id: string } = await member.json();
+  const receipt = (body: object) =>
+    request(`/plans/${id}/hosting/members/${memberId}/receipts`, {
+      ...owner,
+      method: 'POST',
+      body: {
+        count: 2,
+        receivedMinor: 80000,
+        receivedOn: today,
+        method: 'vietqr',
+        idempotencyKey: crypto.randomUUID(),
+        ...body,
+      },
+    });
+  return { id, memberId, today, anchor, receipt };
+}
+
+test('a short receipt settles the oldest period and leaves the rest due', async () => {
+  const owner = await signIn(bootstrap);
+  const other = await signIn(invited);
+  const { id, memberId, today, anchor, receipt } = await hostedLedger(owner);
+  const second = monthStart(today, -1);
+  const preview = await request(
+    `/plans/${id}/hosting/members/${memberId}/receipt-preview?count=2&receivedMinor=80000`,
+    owner,
+  );
+  expect(await preview.json()).toMatchObject({
+    periods: [
+      { startsOn: anchor, allocatedMinor: 52000, remainingMinor: 0 },
+      { startsOn: second, allocatedMinor: 28000, remainingMinor: 24000 },
+    ],
+    nextDue: second,
+  });
+  expect(
+    (
+      await request(`/plans/${id}/hosting/members/${memberId}/receipts`, {
+        ...other,
+        method: 'POST',
+        body: {
+          count: 1,
+          receivedMinor: 1,
+          receivedOn: today,
+          method: 'cash',
+          idempotencyKey: crypto.randomUUID(),
+        },
+      })
+    ).status,
+  ).toBe(404);
+  const idempotencyKey = crypto.randomUUID();
+  const created = await receipt({ idempotencyKey });
+  expect(created.status).toBe(201);
+  const result: { receipt: { id: string }; standing: object } = await created.json();
+  expect(result).toMatchObject({
+    receipt: {
+      amountMinor: 80000,
+      voided: false,
+      periods: [
+        { startsOn: anchor, allocatedMinor: 52000 },
+        { startsOn: second, allocatedMinor: 28000 },
+      ],
+    },
+    standing: {
+      paidThrough: dayBefore(second),
+      nextDue: second,
+      owedMinor: 24000 + 52000,
+      status: 'overdue',
+    },
+  });
+  const replay = await receipt({ idempotencyKey });
+  expect(replay.status).toBe(200);
+  expect(await replay.json()).toMatchObject({ receipt: { id: result.receipt.id } });
+  const ledger: { receipts: unknown[] } = await (
+    await request(`/plans/${id}/hosting/ledger`, owner)
+  ).json();
+  expect(ledger).toMatchObject({ standings: { [memberId]: { owedMinor: 76000 } } });
+  expect(ledger.receipts).toHaveLength(1);
+  expect((await request(`/plans/${id}/hosting/ledger`, other)).status).toBe(404);
+
+  // The next receipt starts at the open balance, not a fresh period.
+  const next = await receipt({ count: 1, receivedMinor: 24000 });
+  expect(await next.json()).toMatchObject({
+    receipt: { periods: [{ startsOn: second, allocatedMinor: 24000 }] },
+    standing: { paidThrough: dayBefore(monthStart(today, 0)), owedMinor: 52000 },
+  });
+  const excess = await receipt({ count: 1, receivedMinor: 52001 });
+  expect(excess.status).toBe(409);
+  expect(await excess.json()).toEqual({ error: 'excess_receipt', maxMinor: 52000 });
+  expect((await receipt({ receivedOn: '2999-01-01' })).status).toBe(400);
+});
+
+test('concurrent receipts for the same periods apply once, and a void reopens them', async () => {
+  const owner = await signIn(bootstrap);
+  const other = await signIn(invited);
+  const { id, memberId, anchor, receipt } = await hostedLedger(owner);
+  const outcomes = await Promise.all([
+    receipt({ count: 1, receivedMinor: 52000 }),
+    receipt({ count: 1, receivedMinor: 52000 }),
+  ]);
+  expect(outcomes.map(({ status }) => status).sort((a, b) => a - b)).toEqual([201, 409]);
+  const ledger: { receipts: { id: string }[] } = await (
+    await request(`/plans/${id}/hosting/ledger`, owner)
+  ).json();
+  expect(ledger.receipts).toHaveLength(1);
+  const receiptId = ledger.receipts[0]?.id;
+  const path = `/plans/${id}/hosting/receipts/${receiptId}/void`;
+  expect((await request(path, { ...other, method: 'POST' })).status).toBe(404);
+  expect((await request(path, { ...owner, method: 'POST' })).status).toBe(200);
+  expect((await request(path, { ...owner, method: 'POST' })).status).toBe(409);
+  const reopened = await (await request(`/plans/${id}/hosting/ledger`, owner)).json();
+  expect(reopened).toMatchObject({
+    standings: { [memberId]: { paidThrough: null, nextDue: anchor, owedMinor: 156000 } },
+    receipts: [{ id: receiptId, voided: true }],
+  });
+});
+
+test('Home lists overdue contributors and this month’s outstanding and receipts', async () => {
+  const owner = await signIn(bootstrap);
+  const { id, memberId, today, receipt } = await hostedLedger(owner);
+  expect((await receipt({ count: 1, receivedMinor: 52000 })).status).toBe(201);
+  const home: { collection: { overdue: { overdueDays: number }[] } } = await (
+    await request('/home', owner)
+  ).json();
+  expect(home.collection).toMatchObject({
+    owed: { VND: 104000, USD: 0 },
+    collected: { VND: 52000, USD: 0 },
+    overdue: [{ planId: id, memberId, name: 'Chị Lan', currency: 'VND', owedMinor: 104000 }],
+    plans: { [id]: ['overdue'] },
+  });
+  expect(home.collection.overdue[0]?.overdueDays).toBeGreaterThan(27);
+  const other = await signIn(invited);
+  const empty: { collection: unknown } = await (await request('/home', other)).json();
+  expect(empty.collection).toEqual({
+    owed: { VND: 0, USD: 0 },
+    collected: { VND: 0, USD: 0 },
+    overdue: [],
+    plans: {},
+  });
+  expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });

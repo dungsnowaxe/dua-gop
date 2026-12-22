@@ -11,11 +11,13 @@ import {
   type PlanCreate,
   type WorkspaceSession,
 } from '@duagop/shared';
-import { useNavigate } from '@solidjs/router';
+import { useNavigate, useSearchParams } from '@solidjs/router';
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from 'solid-js';
 import { HostedPlan } from './HostedPlan';
 import { JoinedPlanDraft, PlanDeletion, PlanEditor, primary, secondary } from './PlanDialog';
 import { planMoney as money } from './plan-money';
+import { ChoiceChips } from './ChoiceChips';
+import { Tag } from './StandingBadge';
 import './plans.css';
 
 const cadenceLabel = (months: number) =>
@@ -37,6 +39,7 @@ const iconPaths = {
   settings:
     'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM9 3h6l.75 2.6 2.55.7 2.2 3.8-1.8 1.9 1.8 1.9-2.2 3.8-2.55.7L15 21H9l-.75-2.6-2.55-.7-2.2-3.8L5.3 12 3.5 10.1l2.2-3.8 2.55-.7L9 3Z',
   ledger: 'M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 14h15M8 7h7m-7 4h5',
+  check: 'm5 12.5 4.5 4.5L19 7.5',
 };
 
 function Icon(props: { name: keyof typeof iconPaths }) {
@@ -93,20 +96,89 @@ function PlanMark(props: { name: string; compact?: boolean }) {
   );
 }
 
+type Collection = HomeSnapshot['collection'];
+type ContributionStatus = Collection['plans'][string][number];
+
+function collectedLabel(statuses: ContributionStatus[] | undefined) {
+  if (!statuses?.length) return undefined;
+  const paid = statuses.filter((status) => status === 'paid').length;
+  return `${paid}/${statuses.length} đã góp`;
+}
+
 function planRows(snapshot: HomeSnapshot) {
   return [
     ...snapshot.plans.map((plan) => ({
       ...plan,
       dueLabel: 'Gia hạn',
-      kindLabel: plan.hostedStatus ? planKind(plan) : 'Của riêng',
+      kindLabel: plan.hostedStatus
+        ? (plan.hostedStatus === 'active' && collectedLabel(snapshot.collection.plans[plan.id])) ||
+          planKind(plan)
+        : 'Của riêng',
+      statuses: snapshot.collection.plans[plan.id] ?? [],
     })),
     ...snapshot.joinedPlans.map((plan) => ({
       ...plan,
       renewalAnchor: plan.dueAnchor,
       dueLabel: 'Hạn góp',
       kindLabel: `Góp với ${plan.recipient.name}`,
+      statuses: [] as ContributionStatus[],
     })),
   ];
+}
+
+function StatusDots(props: { statuses: ContributionStatus[] }) {
+  return (
+    <Show when={props.statuses.length}>
+      <span class="plan-dots" aria-hidden="true">
+        <For each={props.statuses}>{(status) => <i data-status={status} />}</For>
+      </span>
+    </Show>
+  );
+}
+
+function OverdueCard(props: { overdue: Collection['overdue'] }) {
+  const totals = () =>
+    props.overdue.reduce(
+      (sum, { currency, owedMinor }) => ({ ...sum, [currency]: sum[currency] + owedMinor }),
+      { VND: 0, USD: 0 },
+    );
+  return (
+    <section class="plan-card plan-overdue" aria-labelledby="overdue-title">
+      <header>
+        <h2 id="overdue-title">
+          Quá hạn <Tag tone="overdue">{props.overdue.length}</Tag>
+        </h2>
+        <span class="plan-money">
+          Tổng <Show when={totals().VND || !totals().USD}>{money(totals().VND, 'VND')}</Show>
+          <Show when={totals().VND && totals().USD}> + </Show>
+          <Show when={totals().USD}>{money(totals().USD, 'USD')}</Show>
+        </span>
+      </header>
+      <ul class="plan-rows">
+        <For each={props.overdue}>
+          {(entry) => (
+            <li>
+              <a
+                class="plan-row"
+                href={`${planHref(entry.planId)}?pay=${entry.memberId}`}
+                aria-label={`Ghi nhận ${entry.name}, ${entry.planName}`}
+              >
+                <PlanMark name={entry.planName} />
+                <span class="plan-row-title">
+                  <strong>{entry.name}</strong>
+                  <small>{entry.planName}</small>
+                </span>
+                <span class="plan-overdue-amount">
+                  <b class="plan-money">{money(entry.owedMinor, entry.currency)}</b>
+                  <small>Quá {entry.overdueDays} ngày</small>
+                </span>
+              </a>
+            </li>
+          )}
+        </For>
+      </ul>
+    </section>
+  );
 }
 
 type PlanRow = ReturnType<typeof planRows>[number];
@@ -114,6 +186,37 @@ type PlanRow = ReturnType<typeof planRows>[number];
 function nextRenewal(plan: PlanRow, today: string) {
   if (plan.renewalAnchor >= today) return plan.renewalAnchor;
   return providerRenewals(plan, today, daysAfter(today, plan.intervalMonths * 31 + 1))[0];
+}
+
+const filters = [
+  { value: 'all', label: 'Tất cả' },
+  { value: 'overdue', label: 'Quá hạn' },
+  { value: 'personal', label: 'Của riêng' },
+  { value: 'stopped', label: 'Tạm dừng' },
+] as const;
+type Filter = (typeof filters)[number]['value'];
+
+function FilteredPlans(props: { plans: PlanRow[]; today: string }) {
+  const [filter, setFilter] = createSignal<Filter>('all');
+  const visible = () =>
+    props.plans.filter((plan) => {
+      const status = 'hostedStatus' in plan ? plan.hostedStatus : undefined;
+      if (filter() === 'overdue') return plan.statuses.includes('overdue');
+      if (filter() === 'personal') return !status && !('recipient' in plan);
+      if (filter() === 'stopped') return status === 'paused' || status === 'cancelled';
+      return true;
+    });
+  return (
+    <>
+      <ChoiceChips label="Lọc gói" value={filter()} options={filters} onChange={setFilter} />
+      <Show
+        when={visible().length}
+        fallback={<p class="plan-card plan-pad plan-muted">Không có gói nào trong mục này.</p>}
+      >
+        <PlanList plans={visible()} today={props.today} />
+      </Show>
+    </>
+  );
 }
 
 function PlanList(props: { plans: PlanRow[]; today: string }) {
@@ -147,9 +250,12 @@ function PlanList(props: { plans: PlanRow[]; today: string }) {
                   {plan.kindLabel}
                 </small>
               </span>
-              <b id={`plan-${plan.id}-price`} class="plan-money">
-                {money(plan.amountMinor, plan.currency)}
-              </b>
+              <span class="plan-row-end">
+                <b id={`plan-${plan.id}-price`} class="plan-money">
+                  {money(plan.amountMinor, plan.currency)}
+                </b>
+                <StatusDots statuses={plan.statuses} />
+              </span>
             </a>
           </li>
         )}
@@ -161,6 +267,9 @@ function PlanList(props: { plans: PlanRow[]; today: string }) {
 function HomePlans(props: { snapshot: HomeSnapshot; onAdd: () => void }) {
   // The preview emphasizes larger charges without ranking VND against USD.
   const rows = createMemo(() => planRows(props.snapshot));
+  const collection = () => props.snapshot.collection;
+  // Statuses exist once a hosted plan has at least one contributing member.
+  const tracking = () => Object.values(collection().plans).some((statuses) => statuses.length);
   const featuredPlans = createMemo(() =>
     rows()
       .toSorted((a, b) =>
@@ -179,10 +288,25 @@ function HomePlans(props: { snapshot: HomeSnapshot; onAdd: () => void }) {
     <Show when={rows().length} fallback={<EmptyPlans onAdd={props.onAdd} />}>
       <div class="plan-dashboard">
         <div class="plan-home-primary">
-          <div class="plan-home-status">
-            <Icon name="ledger" />
-            <p>Chưa theo dõi khoản góp.</p>
-          </div>
+          <Switch>
+            <Match when={props.snapshot.collection.overdue.length}>
+              <div class="plan-home-status plan-home-alert">
+                <OverdueCard overdue={props.snapshot.collection.overdue} />
+              </div>
+            </Match>
+            <Match when={tracking()}>
+              <div class="plan-home-status" data-tone="success">
+                <Icon name="check" />
+                <p>Cả nhà góp đủ rồi.</p>
+              </div>
+            </Match>
+            <Match when={!tracking()}>
+              <div class="plan-home-status">
+                <Icon name="ledger" />
+                <p>Chưa theo dõi khoản góp.</p>
+              </div>
+            </Match>
+          </Switch>
           <section class="plan-home-list" aria-labelledby="home-plans">
             <div class="plan-section-heading">
               <h2 id="home-plans">Các gói</h2>
@@ -211,10 +335,36 @@ function HomePlans(props: { snapshot: HomeSnapshot; onAdd: () => void }) {
             </section>
             <section class="plan-metric" aria-labelledby="collection-total">
               <h2 id="collection-total">Còn phải thu</h2>
-              <p class="plan-metric-value" aria-hidden="true">
-                —
-              </p>
-              <p class="plan-metric-sub">Chưa có sổ góp</p>
+              <Show
+                when={tracking()}
+                fallback={
+                  <>
+                    <p class="plan-metric-value" aria-hidden="true">
+                      —
+                    </p>
+                    <p class="plan-metric-sub">Chưa có sổ góp</p>
+                  </>
+                }
+              >
+                <p class="plan-metric-value plan-money">
+                  {money(
+                    collection().owed.USD && !collection().owed.VND
+                      ? collection().owed.USD
+                      : collection().owed.VND,
+                    collection().owed.USD && !collection().owed.VND ? 'USD' : 'VND',
+                  )}
+                </p>
+                <Show when={collection().owed.VND && collection().owed.USD}>
+                  <p class="plan-metric-sub plan-money">+ {money(collection().owed.USD, 'USD')}</p>
+                </Show>
+                <p class="plan-metric-sub plan-money">
+                  Đã thu {money(collection().collected.VND, 'VND')}
+                  <Show when={collection().collected.USD}>
+                    {' '}
+                    + {money(collection().collected.USD, 'USD')}
+                  </Show>
+                </p>
+              </Show>
             </section>
           </div>
           <section class="plan-upcoming" aria-labelledby="upcoming-plans">
@@ -401,6 +551,8 @@ export default function PlanWorkspace(props: {
   onSessionLost: () => void;
 }) {
   const navigate = useNavigate();
+  const [search] = useSearchParams();
+  const payMemberId = () => (typeof search.pay === 'string' ? search.pay : undefined);
   const greetingName = () => {
     const { name, email } = props.session.user;
     return name && name !== email ? name : email.split('@')[0] || 'bạn';
@@ -648,6 +800,7 @@ export default function PlanWorkspace(props: {
                                     onContact={rememberContact}
                                     onSessionLost={props.onSessionLost}
                                     onChange={() => void load()}
+                                    payMemberId={payMemberId()}
                                   />
                                 )}
                               </Show>
@@ -690,7 +843,7 @@ export default function PlanWorkspace(props: {
                       when={props.view === 'home'}
                       fallback={
                         <Show when={planRows(data()).length} fallback={<EmptyPlans onAdd={add} />}>
-                          <PlanList plans={planRows(data())} today={data().today} />
+                          <FilteredPlans plans={planRows(data())} today={data().today} />
                         </Show>
                       }
                     >

@@ -110,6 +110,7 @@ export function hostingRepo(binding: D1Database, scope: AccountScope, planId: st
           share: sql`${input.share}`.as('share'),
           amountMinor: sql`${amount}`.as('amount_minor'),
           joinedOn: sql`${input.joinedOn}`.as('joined_on'),
+          ledgerRev: sql`NULL`.as('ledger_rev'),
         })
         .from(hostedPlan)
         .innerJoin(subscription, ownedPlan)

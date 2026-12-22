@@ -184,9 +184,13 @@ export const hostedMember = sqliteTable(
     share: text('share', { enum: ['equal', 'fixed', 'exempt'] }).notNull(),
     amountMinor: integer('amount_minor'),
     joinedOn: text('joined_on').notNull(),
+    // Changes on every ledger write. Receipt batches insert only while their
+    // own revision is current, so concurrent confirmations cannot both apply.
+    ledgerRev: text('ledger_rev'),
   },
   (t) => [
     uniqueIndex('hosted_member_contact_idx').on(t.accountId, t.planId, t.contactId),
+    uniqueIndex('hosted_member_scope_idx').on(t.accountId, t.planId, t.id),
     index('hosted_member_workspace_contact_idx').on(t.accountId, t.contactId),
     foreignKey({
       columns: [t.accountId, t.planId],
@@ -201,6 +205,69 @@ export const hostedMember = sqliteTable(
     check(
       'hosted_member_share_check',
       sql`(${t.share} = 'fixed' AND ${t.amountMinor} IS NOT NULL AND ${t.amountMinor} >= 0) OR (${t.share} IN ('equal', 'exempt') AND ${t.amountMinor} IS NULL)`,
+    ),
+  ],
+);
+
+// Money actually received from one contributor (#7). Allocations to
+// Collection periods are separate rows, so several receipts can share a period.
+// Corrections are voids; a voided receipt stays in history.
+export const contributionReceipt = sqliteTable(
+  'contribution_receipt',
+  {
+    id: text('id').primaryKey(),
+    accountId: text('account_id').notNull(),
+    planId: text('plan_id').notNull(),
+    memberId: text('member_id').notNull(),
+    amountMinor: integer('amount_minor').notNull(),
+    currency: text('currency', { enum: ['VND', 'USD'] }).notNull(),
+    receivedOn: text('received_on').notNull(),
+    method: text('method', { enum: ['vietqr', 'bank', 'cash', 'other'] }).notNull(),
+    note: text('note'),
+    idempotencyKey: text('idempotency_key').notNull(),
+    createdAt: integer('created_at').notNull(),
+    voidedAt: integer('voided_at'),
+  },
+  (t) => [
+    index('contribution_receipt_member_idx').on(t.accountId, t.memberId, t.receivedOn),
+    uniqueIndex('contribution_receipt_idempotency_idx').on(t.accountId, t.idempotencyKey),
+    foreignKey({
+      columns: [t.accountId, t.planId, t.memberId],
+      foreignColumns: [hostedMember.accountId, hostedMember.planId, hostedMember.id],
+      name: 'contribution_receipt_member_fk',
+    }).onDelete('cascade'),
+    check(
+      'contribution_receipt_amount_check',
+      sql`typeof(${t.amountMinor}) = 'integer' AND ${t.amountMinor} > 0`,
+    ),
+    check('contribution_receipt_currency_check', sql`${t.currency} IN ('VND', 'USD')`),
+    check(
+      'contribution_receipt_method_check',
+      sql`${t.method} IN ('vietqr', 'bank', 'cash', 'other')`,
+    ),
+  ],
+);
+
+// The part of a receipt applied to one Collection period. The fee is frozen at
+// write time so a later price change never tops up a settled period.
+export const receiptAllocation = sqliteTable(
+  'receipt_allocation',
+  {
+    receiptId: text('receipt_id')
+      .notNull()
+      .references(() => contributionReceipt.id, { onDelete: 'cascade' }),
+    accountId: text('account_id').notNull(),
+    memberId: text('member_id').notNull(),
+    startsOn: text('starts_on').notNull(),
+    feeMinor: integer('fee_minor').notNull(),
+    allocatedMinor: integer('allocated_minor').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.receiptId, t.startsOn] }),
+    index('receipt_allocation_member_idx').on(t.accountId, t.memberId, t.startsOn),
+    check(
+      'receipt_allocation_amount_check',
+      sql`typeof(${t.allocatedMinor}) = 'integer' AND typeof(${t.feeMinor}) = 'integer' AND ${t.allocatedMinor} > 0 AND ${t.allocatedMinor} <= ${t.feeMinor}`,
     ),
   ],
 );

@@ -46,6 +46,40 @@ test('creates a hosted plan, reuses a contact, and shows that contact’s share'
   await expect(contributors).toContainText('70.000đ');
   await page.reload();
   await expect(contributors).toContainText('Chị Lan');
+
+  // The first period started two days ago, so Chị Lan is overdue.
+  await expect(contributors).toContainText('Quá 2 ngày');
+  await contributors.getByRole('button', { name: 'Ghi nhận Chị Lan' }).click();
+  const receipt = page.getByRole('dialog', { name: 'Ghi nhận tiền góp' });
+  await expect(receipt.getByRole('radio', { name: '1', exact: true })).toBeChecked();
+  await expect(receipt.getByRole('list', { name: 'Các kỳ sẽ ghi' })).toContainText('50.000đ');
+  await expect(receipt.getByLabel('Số tiền nhận')).toHaveValue('50000');
+  await receipt.getByText('Tiền mặt', { exact: true }).click();
+  await expect(receipt.getByRole('radio', { name: 'Tiền mặt' })).toBeChecked();
+  await expect(receipt).toContainText('Sau lần này: trả đến');
+  await receipt.getByRole('button', { name: 'Đã nhận' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Đã ghi 50.000đ của Chị Lan' }),
+  ).toBeVisible();
+  await expect(contributors).toContainText('Đã trả đến');
+  await expect(contributors.getByRole('region', { name: 'Lịch sử góp' })).toContainText('Tiền mặt');
+  await page.getByRole('button', { name: 'Hoàn tác' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã hoàn tác' })).toBeVisible();
+  await expect(contributors).toContainText('Quá 2 ngày');
+  await expect(contributors.getByRole('region', { name: 'Lịch sử góp' })).toContainText('Đã hủy');
+
+  // Home lists the overdue contributor and opens Ghi nhận from there.
+  await page.getByRole('link', { name: 'Trang chủ' }).click();
+  const overdue = page.getByRole('region', { name: /^Quá hạn/ });
+  await expect(overdue).toContainText('Chị Lan');
+  await expect(page.getByRole('region', { name: 'Còn phải thu' })).toContainText('50.000đ');
+  await overdue.getByRole('link', { name: /Ghi nhận Chị Lan/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Ghi nhận tiền góp' })).toBeVisible();
+  await page
+    .getByRole('dialog', { name: 'Ghi nhận tiền góp' })
+    .getByRole('button', { name: 'Hủy' })
+    .click();
+
   await page.getByRole('button', { name: 'Tạm dừng thu góp' }).click();
   await page
     .getByRole('dialog', { name: 'Tạm dừng?' })
